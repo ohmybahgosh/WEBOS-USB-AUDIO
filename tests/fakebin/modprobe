@@ -1,0 +1,5 @@
+#!/bin/sh
+# Loads "LG's module": makes /sys/module/snd_usb_audio, unless FAKE_MOD_FAIL
+echo "modprobe $*" >> "$UA_ROOT/.luna.log"
+[ -n "${FAKE_MOD_FAIL:-}" ] && exit 1
+mkdir -p "$UA_ROOT/sys/module/snd_usb_audio"

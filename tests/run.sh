@@ -1,0 +1,559 @@
+#!/bin/sh
+# Tests for usb-audio.sh against a fake TV: a temporary folder holds
+# audiod, its config, /proc/asound, configd's saved file and the Homebrew
+# Channel's app, with stand-ins for luna-send (a small configd), modprobe,
+# paplay, uname and nyx-cmd.  Nothing outside it is touched.  Needs node
+# (the script's helper) and python3 (the fake configd and the checks).
+#
+#   tests/run.sh [busybox|dash|bash] [NAME-FILTER]
+set -u
+HERE=$(cd "$(dirname "$0")" && pwd)
+ROOT=$(cd "$HERE/.." && pwd)
+FIX="$HERE/fixtures"
+SHELL_NAME=${1:-busybox}
+FILTER=${2:-}
+case "$SHELL_NAME" in busybox) SH="busybox sh" ;; *) SH=$SHELL_NAME ;; esac
+pass=0; fail=0; failed=''
+PATH0=$PATH
+NODE0=$(command -v node)
+
+APPD=/media/developer/apps/usr/palm/applications
+KERNEL=5.4.268-329.ptl4tv.5
+
+setup() {
+    T=$(mktemp -d "${TMPDIR:-/tmp}/uatest.XXXXXX")
+    export PATH="$PATH0"
+    export UA_ROOT="$T/root" UA_FAKE_ROOT=1 UA_WAIT=0 UA_GONE_WAIT=0
+    export UA_LUNA="$HERE/fakebin/luna-send" UA_MODPROBE="$HERE/fakebin/modprobe" UA_PAPLAY="$HERE/fakebin/paplay"
+    export UA_UNAME="$HERE/fakebin/uname" UA_NYX="$HERE/fakebin/nyx-cmd" UA_NODE="$NODE0"
+    unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL
+    mkdir -p "$UA_ROOT/usr/sbin" "$UA_ROOT/etc/palm/audiod" "$UA_ROOT/var/preferences" "$UA_ROOT/var/run/nyx" \
+        "$UA_ROOT/var/lib/webosbrew/init.d" "$UA_ROOT/proc/asound" "$UA_ROOT/sys/module/snd_usb_audio" "$UA_ROOT/tmp" \
+        "$UA_ROOT$APPD/org.webosbrew.hbchannel"
+    printf 'ELF\001 mSupportUsbSoundOutput usbSoundOutput is not supported\000gaming\n' > "$UA_ROOT/usr/sbin/audiod"
+    printf '{"soundOutputList":[{"name":"tv_speaker"},{"name":"usb_speaker","postProcessing":"not_use"}]}\n' > "$UA_ROOT/etc/palm/audiod/audiod_sound_output_config.json"
+    cp "$FIX/cards-none" "$UA_ROOT/proc/asound/cards"
+    cp "$FIX/configd_factory_db-stock.json" "$UA_ROOT/var/preferences/configd_factory_db.json"
+    cp "$FIX/stock.list" "$UA_ROOT/.live"
+    cp "$FIX/fullDump-c2.json" "$UA_ROOT/.fulldump"
+    echo tv_speaker_external_arc > "$UA_ROOT/.sound"
+    echo '{"id":"org.webosbrew.hbchannel"}' > "$UA_ROOT$APPD/org.webosbrew.hbchannel/appinfo.json"
+    printf '{"webos_release":"10.3.1","webos_manufacturing_version":"33.31.68"}\n' > "$UA_ROOT/var/run/nyx/os_info.json"
+    : > "$UA_ROOT/.luna.log"
+}
+teardown() { rm -rf "$T"; }
+
+# The app installed, its copy of the script run from its folder
+app_install() {
+    mkdir -p "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio/assets"
+    echo '{"id":"org.ohmybahgosh.usbaudio"}' > "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio/appinfo.json"
+    cp "$ROOT/usb-audio.sh" "$ROOT/ua.js" "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio/assets/"
+}
+plug() {
+    cp "$FIX/cards-usb" "$UA_ROOT/proc/asound/cards"
+    mkdir -p "$UA_ROOT/proc/asound/card2/pcm0p/sub0"
+    cp "$FIX/stream0-usb" "$UA_ROOT/proc/asound/card2/stream0"
+    printf 'state: RUNNING\nowner_pid   : 1234\n' > "$UA_ROOT/proc/asound/card2/pcm0p/sub0/status"
+}
+# A restart: configd starts from LG's layers plus its saved file
+restart() {
+    python3 -c "import json,sys
+d=json.load(open(sys.argv[1]))
+s=[x for x in open(sys.argv[3]).read().split('\n') if x]
+if 'profile.list' in d.get('com.webos.service.config',{}).get('usrDefined',[]): s=d['profile']['list']
+open(sys.argv[2],'w').write(''.join(x+'\n' for x in s))" "$UA_ROOT/var/preferences/configd_factory_db.json" "$UA_ROOT/.live" "$FIX/stock.list"
+    rm -rf "$UA_ROOT/tmp/usb-audio"
+    : > "$UA_ROOT/.luna.log"
+}
+
+run() { OUT=$($SH "$ROOT/usb-audio.sh" "$@" 2>&1); RC=$?; }
+run_app() { OUT=$($SH "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio/assets/usb-audio.sh" "$@" 2>&1); RC=$?; }
+run_data() { OUT=$($SH "$UA_ROOT/var/lib/webosbrew/usb-audio/usb-audio.sh" "$@" 2>&1); RC=$?; }
+json() { run status --json; printf '%s' "$OUT" > "$T/s.json"; }
+has() { printf '%s' "$OUT" | grep -q -F -- "$1"; }
+lacks() { ! has "$1"; }
+field() { python3 -c "import json,sys; d=json.load(open(sys.argv[1]))
+for k in sys.argv[2].split('.'): d=d[k]
+print(json.dumps(d))" "$T/s.json" "$1"; }
+is() { [ "$1" = "$2" ]; }
+live() { cat "$UA_ROOT/.live"; }
+stock_plus() { cat "$FIX/stock.list"; echo usbSoundOutput; }
+live_is_stock() { [ "$(live)" = "$(cat "$FIX/stock.list")" ]; }
+live_is_ours() { [ "$(live)" = "$(stock_plus)" ]; }
+DB() { echo "$UA_ROOT/var/preferences/configd_factory_db.json"; }
+# configd's file holds no profile.list, and otherwise what it held at the start
+db_clean() { python3 -c "import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); sys.exit(0 if a==b else 1)" "$(DB)" "$FIX/configd_factory_db-stock.json"; }
+db_same_as() { python3 -c "import json,sys; a=json.load(open(sys.argv[1])); b=json.load(open(sys.argv[2])); sys.exit(0 if a==b else 1)" "$(DB)" "$1"; }
+DATA() { echo "$UA_ROOT/var/lib/webosbrew/usb-audio"; }
+HOOK() { echo "$UA_ROOT/var/lib/webosbrew/init.d/50-usb-audio"; }
+sound() { cat "$UA_ROOT/.sound"; }
+called() { grep -q -- "$1" "$UA_ROOT/.luna.log"; }
+not_called() { ! called "$1"; }
+# shellcheck disable=SC2012 # our own names
+backups() { ls "$(DATA)/backups" 2>/dev/null | wc -l | tr -d ' '; }
+valid_json() { python3 -c "import json,sys; json.load(open(sys.argv[1]))" "$T/s.json"; }
+
+check() {
+    _what=$1; shift
+    if "$@"; then :; else echo "    not ok: $_what"; CASE_OK=0; fi
+}
+t() {
+    case "$1" in *"$FILTER"*) ;; *) return ;; esac
+    CASE_OK=1
+    setup
+    $2
+    if [ $CASE_OK = 0 ]; then printf '    output: %s\n' "$OUT" | head -20; fi
+    teardown
+    if [ $CASE_OK = 1 ]; then pass=$((pass + 1)); echo "ok   $1"; else fail=$((fail + 1)); failed="$failed $1"; echo "FAIL $1"; fi
+}
+
+# ---------------------------------------------------------------- cases
+
+test_fresh() {
+    json
+    check "valid JSON" valid_json
+    check "state off" is "$(field state)" '"off"'
+    check "supported" is "$(field supported)" true
+    check "no device" is "$(field device.present)" false
+    check "sound out" is "$(field soundOutput)" '"tv_speaker_external_arc"'
+    run check
+    check "check says yes" has "Yes: this TV supports it"
+    check "check exits 0" is "$RC" 0
+    check "nothing set" not_called setConfigs
+    check "no state folder" test ! -e "$(DATA)"
+}
+
+test_check_audiod() {
+    printf 'ELF nothing here\n' > "$UA_ROOT/usr/sbin/audiod"
+    run check
+    check "refused" is "$RC" 1
+    check "says audiod" has "audiod) doesn't know"
+    run on
+    check "on refused" is "$RC" 1
+    check "nothing set" not_called setConfigs
+    check "list unchanged" live_is_stock
+}
+test_check_output() {
+    echo '{"soundOutputList":[{"name":"tv_speaker"}]}' > "$UA_ROOT/etc/palm/audiod/audiod_sound_output_config.json"
+    run on
+    check "refused" is "$RC" 1
+    check "says usb_speaker" has "no usb_speaker output"
+    check "nothing set" not_called setConfigs
+}
+test_check_kernel() {
+    rmdir "$UA_ROOT/sys/module/snd_usb_audio"
+    run on
+    check "refused" is "$RC" 1
+    check "says kernel" has "no USB audio driver"
+    check "nothing set" not_called setConfigs
+    check "no modprobe" not_called modprobe
+}
+test_check_configd() {
+    export FAKE_CONFIGD_DOWN=1
+    run on
+    check "refused" is "$RC" 1
+    check "says configd" has "configd didn't answer"
+}
+test_check_node() {
+    # A node that doesn't work is the same as none
+    export UA_NODE="$UA_ROOT/no-node"
+    printf '#!/bin/sh\nexit 127\n' > "$UA_NODE"; chmod +x "$UA_NODE"
+    run on
+    check "refused" is "$RC" 1
+    check "nothing set" not_called setConfigs
+}
+test_check_stock() {
+    echo '{"returnValue":true,"configs":[{"/etc/configd/layers/base":{"airplay.json":{"data":{}}}}]}' > "$UA_ROOT/.fulldump"
+    run on
+    check "refused" is "$RC" 1
+    check "says layers" has "don't say what LG ships"
+    check "nothing set" not_called setConfigs
+}
+
+test_on() {
+    run on
+    check "exit 0" is "$RC" 0
+    check "says on" has "USB sound is on"
+    check "list is stock plus the name, same order" live_is_ours
+    check "override cleaned, rest kept" db_clean
+    check "hook" test -x "$(HOOK)"
+    check "hook runs the kept copy" grep -q '^S=/var/lib/webosbrew/usb-audio/usb-audio.sh$' "$(HOOK)"
+    # shellcheck disable=SC2016 # the literal text
+    check "hook runs apply" grep -q 'sh "$S" apply' "$(HOOK)"
+    check "copies kept" test -f "$(DATA)/usb-audio.sh"
+    check "helper kept" test -f "$(DATA)/ua.js"
+    check "owner ssh" is "$(cat "$(DATA)/owners")" ssh
+    check "added" test -f "$(DATA)/added"
+    check "prev output" is "$(cat "$(DATA)/prev-output")" tv_speaker_external_arc
+    check "logged" grep -q flag-added "$(DATA)/log"
+    check "backup made" test "$(backups)" -ge 1
+    json
+    check "state on" is "$(field state)" '"on"'
+    check "override none" is "$(field override)" '"none"'
+    check "owners" is "$(field owners)" '["ssh"]'
+}
+
+test_on_twice() {
+    run on
+    : > "$UA_ROOT/.luna.log"
+    run on
+    check "exit 0" is "$RC" 0
+    check "no second set" not_called setConfigs
+    check "one name" is "$(grep -cx usbSoundOutput "$UA_ROOT/.live")" 1
+    check "one owner" is "$(wc -l < "$(DATA)/owners" | tr -d ' ')" 1
+}
+
+test_on_keeps_other_entries() {
+    # A list another tool changed live (an extra entry, another order)
+    printf 'zzz\naudioRenderer\nhome\nextra\n' > "$UA_ROOT/.live"
+    run on
+    check "exit 0" is "$RC" 0
+    check "kept and appended" is "$(live | tr '\n' ,)" "zzz,audioRenderer,home,extra,usbSoundOutput,"
+    # Not stock (+ name): configd's saved copy is someone else's value, kept
+    check "says left alone" has "another tool saved"
+    check "override kept" grep -q '"zzz"' "$(DB)"
+}
+
+test_flex() {
+    cp "$FIX/fullDump-flex.json" "$UA_ROOT/.fulldump"
+    stock_plus > "$UA_ROOT/.live"
+    run on
+    check "exit 0" is "$RC" 0
+    check "says LG" has "LG already turned"
+    check "nothing set" not_called setConfigs
+    check "no hook" test ! -e "$(HOOK)"
+    check "no state folder" test ! -e "$(DATA)"
+    json
+    check "state lg" is "$(field state)" '"lg"'
+}
+
+test_adopt() {
+    # The research TV: set by hand, saved as an override, exactly stock + the name
+    cp "$FIX/configd_factory_db-ours.json" "$(DB)"
+    stock_plus > "$UA_ROOT/.live"
+    json
+    check "state on before" is "$(field state)" '"on"'
+    check "override ours" is "$(field override)" '"ours"'
+    run on
+    check "exit 0" is "$RC" 0
+    check "no set" not_called setConfigs
+    check "override cleaned" db_clean
+    check "adopted" grep -q flag-adopted "$(DATA)/log"
+    check "added" test -f "$(DATA)/added"
+    check "backup of the old file" grep -rq '"profile.list"' "$(DATA)/backups"
+}
+
+test_other_override() {
+    cp "$FIX/configd_factory_db-other.json" "$(DB)"
+    cp "$FIX/configd_factory_db-other.json" "$T/other.json"
+    restart
+    run on
+    check "exit 0" is "$RC" 0
+    check "left alone" db_same_as "$T/other.json"
+    json
+    check "status other" is "$(field override)" '"other"'
+}
+
+test_module() {
+    rmdir "$UA_ROOT/sys/module/snd_usb_audio"
+    mkdir -p "$UA_ROOT/lib/modules/$KERNEL/kernel/sound/usb"
+    : > "$UA_ROOT/lib/modules/$KERNEL/kernel/sound/usb/snd-usb-audio.ko"
+    json
+    check "kernel module" is "$(field kernel)" '"module"'
+    run on
+    check "exit 0" is "$RC" 0
+    check "modprobe" called "modprobe snd_usb_audio"
+    check "loaded" test -d "$UA_ROOT/sys/module/snd_usb_audio"
+}
+test_module_fails() {
+    rmdir "$UA_ROOT/sys/module/snd_usb_audio"
+    mkdir -p "$UA_ROOT/usr/lib/modules/$KERNEL"
+    : > "$UA_ROOT/usr/lib/modules/$KERNEL/snd-usb-audio.ko"
+    export FAKE_MOD_FAIL=1
+    run on
+    check "refused" is "$RC" 1
+    check "says module" has "module didn't load"
+    check "nothing set" not_called setConfigs
+}
+
+test_set_fails() {
+    export FAKE_SET_FAIL=1
+    run on
+    check "refused" is "$RC" 1
+    check "no hook" test ! -e "$(HOOK)"
+    check "list unchanged" live_is_stock
+}
+
+test_off() {
+    run on
+    plug
+    echo usb_speaker > "$UA_ROOT/.sound"
+    : > "$UA_ROOT/.luna.log"
+    run off
+    check "exit 0" is "$RC" 0
+    check "sound back" is "$(sound)" tv_speaker_external_arc
+    # The sound is moved before the name goes
+    _s=$(grep -n setSystemSettings "$UA_ROOT/.luna.log" | awk -F: 'NR == 1 { print $1 }')
+    _c=$(grep -n setConfigs "$UA_ROOT/.luna.log" | awk -F: 'NR == 1 { print $1 }')
+    check "sound first" test "${_s:-99}" -lt "${_c:-0}"
+    check "list stock" live_is_stock
+    check "override cleaned" db_clean
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state folder gone" test ! -e "$(DATA)"
+    json
+    check "state off" is "$(field state)" '"off"'
+}
+test_off_default_speaker() {
+    run on
+    rm -f "$(DATA)/prev-output"
+    echo usb_speaker > "$UA_ROOT/.sound"
+    run off
+    check "tv speaker" is "$(sound)" tv_speaker
+}
+test_off_sound_fails() {
+    run on
+    echo usb_speaker > "$UA_ROOT/.sound"
+    export FAKE_SOUND_FAIL=1
+    run off
+    check "refused" is "$RC" 1
+    check "flag kept" live_is_ours
+    check "hook kept" test -e "$(HOOK)"
+    check "owners kept" test -s "$(DATA)/owners"
+}
+test_off_lg_entry() {
+    # A firmware update made LG ship the name itself: off never removes LG's
+    run on
+    cp "$FIX/fullDump-flex.json" "$UA_ROOT/.fulldump"
+    run off
+    check "exit 0" is "$RC" 0
+    check "LG's name kept" grep -qx usbSoundOutput "$UA_ROOT/.live"
+}
+test_off_tivibro() {
+    run on
+    printf 'app.tivibro.tv\n' >> "$(DATA)/owners"
+    run off
+    check "exit 0" is "$RC" 0
+    check "says still on" has "Still on, for: app.tivibro.tv"
+    check "flag kept" live_is_ours
+    check "hook kept" test -e "$(HOOK)"
+    check "only tivibro left" is "$(cat "$(DATA)/owners")" app.tivibro.tv
+    # TiviBro's own off then turns it off
+    run off --owner app.tivibro.tv
+    check "now off" live_is_stock
+    check "hook gone" test ! -e "$(HOOK)"
+}
+test_owner_bad() {
+    run on --owner '../x'
+    check "refused" is "$RC" 1
+}
+
+test_restart_apply() {
+    run on
+    restart
+    # Without an override, configd starts with LG's list
+    check "stock after restart" live_is_stock
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "back on" live_is_ours
+    check "override cleaned again" db_clean
+    check "last apply" grep -q " on (saved copy: cleaned)" "$(DATA)/last-apply"
+    json
+    check "lastApply" has '"result":"on (saved copy: cleaned)"'
+}
+test_restart_without_hook() {
+    # A start without the hook (failsafe, or the hook removed by hand)
+    run on
+    restart
+    check "stock TV" live_is_stock
+}
+test_apply_no_settings() {
+    run apply
+    check "exit 0" is "$RC" 0
+    check "nothing called" not_called setConfigs
+    check "nothing written" test ! -e "$(DATA)"
+}
+test_apply_configd_late() {
+    run on
+    restart
+    export FAKE_CONFIGD_DOWN=1
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "noted" grep -q "configd didn't answer" "$(DATA)/last-apply"
+}
+test_apply_firmware_changed() {
+    run on
+    restart
+    printf 'ELF\n' > "$UA_ROOT/usr/sbin/audiod"
+    run_data apply
+    check "nothing set" not_called setConfigs
+    check "noted" grep -q "doesn't know" "$(DATA)/last-apply"
+}
+
+test_uninstall() {
+    app_install
+    run_app on
+    check "owner is the app" is "$(cat "$(DATA)/owners")" org.ohmybahgosh.usbaudio
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio"
+    restart
+    stock_plus > "$UA_ROOT/.live"
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "turned off" live_is_stock
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state gone" test ! -e "$(DATA)"
+}
+test_uninstall_no_storage() {
+    app_install
+    run_app on
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio" "$UA_ROOT$APPD/org.webosbrew.hbchannel"
+    restart
+    run_data apply
+    check "still on" live_is_ours
+    check "hook kept" test -e "$(HOOK)"
+}
+test_uninstall_during_update() {
+    app_install
+    run_app on
+    date +%s > "$(DATA)/updating.org.ohmybahgosh.usbaudio"
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio"
+    restart
+    run_data apply
+    check "still on" live_is_ours
+    check "owner kept" is "$(cat "$(DATA)/owners")" org.ohmybahgosh.usbaudio
+}
+test_uninstall_ssh_never() {
+    run on
+    restart
+    run_data apply
+    check "ssh owner stays" is "$(cat "$(DATA)/owners")" ssh
+    check "on" live_is_ours
+}
+test_uninstall_tivibro_stays() {
+    app_install
+    run_app on
+    printf 'app.tivibro.tv\n' >> "$(DATA)/owners"
+    mkdir -p "$UA_ROOT$APPD/app.tivibro.tv"; echo '{}' > "$UA_ROOT$APPD/app.tivibro.tv/appinfo.json"
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio"
+    restart
+    run_data apply
+    check "on for tivibro" live_is_ours
+    check "only tivibro" is "$(cat "$(DATA)/owners")" app.tivibro.tv
+}
+test_app_update_refreshes_copy() {
+    app_install
+    run_app on
+    sed 's/^VERSION="1.0.0"/VERSION="9.9.9"/' "$ROOT/usb-audio.sh" > "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio/assets/usb-audio.sh"
+    restart
+    run_data apply
+    check "copy is newer" grep -q 'VERSION="9.9.9"' "$(DATA)/usb-audio.sh"
+}
+
+test_use() {
+    run on
+    run use
+    check "no device refused" is "$RC" 1
+    plug
+    run use
+    check "exit 0" is "$RC" 0
+    check "usb out" is "$(sound)" usb_speaker
+    check "prev kept" is "$(cat "$(DATA)/prev-output")" tv_speaker_external_arc
+    check "says device" has "USB Audio Device"
+}
+test_use_off() {
+    plug
+    run use
+    check "refused when off" is "$RC" 1
+    check "sound unchanged" is "$(sound)" tv_speaker_external_arc
+}
+test_never_switches_by_itself() {
+    plug
+    run on
+    restart
+    run_data apply
+    check "sound unchanged" is "$(sound)" tv_speaker_external_arc
+    check "never set" not_called setSystemSettings
+}
+
+test_device_status() {
+    run on
+    plug
+    json
+    check "present" is "$(field device.present)" true
+    check "name" is "$(field device.name)" '"USB Audio Device"'
+    check "channels" is "$(field device.channels)" '"2"'
+    check "rates" is "$(field device.rates)" '"48000"'
+    check "playing" is "$(field device.playing)" true
+    run status
+    check "text" has "USB device: USB Audio Device (card 2, 2 channels, 48000 Hz, playing)"
+}
+
+test_tone() {
+    run test
+    check "exit 0" is "$RC" 0
+    check "paplay" called "paplay .*tone.wav"
+    check "wav size" is "$(wc -c < "$UA_ROOT/tmp/usb-audio/tone.wav" | tr -d ' ')" $((44 + 48000 * 3 * 4))
+    run test middle
+    check "bad side refused" is "$RC" 1
+}
+
+test_backups_kept() {
+    run on
+    _i=0
+    while [ $_i -lt 5 ]; do
+        restart; sleep 1; run_data apply; _i=$((_i + 1))
+    done
+    check "three at most" test "$(backups)" -le 3
+}
+
+test_only_own_files() {
+    : > "$T/mark"
+    sleep 1
+    app_install
+    run_app on
+    plug
+    run use
+    restart
+    run_data apply
+    run off
+    # Everything written is the state folder (now gone), the hook (gone),
+    # tmp/usb-audio, configd's file, the fake's own files and the app we installed
+    _w=$(cd "$UA_ROOT" && find . -newer "$T/mark" -type f | grep -v \
+        -e '^\./\.live$' -e '^\./\.sound$' -e '^\./\.luna\.log$' \
+        -e '^\./var/preferences/configd_factory_db\.json$' \
+        -e '^\./tmp/usb-audio/' -e "^\./media/developer/apps/usr/palm/applications/org\.ohmybahgosh\.usbaudio/" \
+        -e '^\./proc/asound/')
+    check "no other files: $_w" is "$_w" ''
+    check "no leftover .new" test ! -e "$(DB).new"
+}
+
+test_report() {
+    run on
+    run report
+    check "exit 0" is "$RC" 0
+    check "model" has "OLED65C2PUA"
+    check "chip" has "chip: o22"
+    check "changes" has "flag-added"
+}
+
+test_helper() {
+    _n=$NODE0
+    check "bad json" sh -c "printf 'nope' | '$_n' '$ROOT/ua.js' list 2>/dev/null; [ \$? = 2 ]"
+    check "not a list" sh -c "printf '{\"returnValue\":true,\"configs\":{\"profile.list\":\"x\"}}' | '$_n' '$ROOT/ua.js' list 2>/dev/null; [ \$? = 4 ]"
+    check "missing" sh -c "printf '{\"returnValue\":true,\"configs\":{}}' | '$_n' '$ROOT/ua.js' list 2>/dev/null; [ \$? = 3 ]"
+    check "failed call" sh -c "printf '{\"returnValue\":false}' | '$_n' '$ROOT/ua.js' list 2>/dev/null; [ \$? = 2 ]"
+    # The other layout: the file named in the key
+    check "file in key" sh -c "printf '{\"returnValue\":true,\"configs\":[{\"/etc/configd/layers/base.profile.json\":{\"data\":{\"list\":[]}}},{\"/etc/configd/layers/product/default/o22.profile.json\":{\"data\":{\"list\":[\"a\",\"b\"]}}}]}' | '$_n' '$ROOT/ua.js' stock | tr '\n' , | grep -qx 'found,a,b,'"
+}
+
+for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
+    on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
+    off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
+    restart_apply restart_without_hook apply_no_settings apply_configd_late apply_firmware_changed \
+    uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy \
+    use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper; do
+    t "$c" "test_$c"
+done
+
+echo
+echo "$pass passed, $fail failed ($SHELL_NAME)"
+[ $fail = 0 ] || { echo "failed:$failed"; exit 1; }

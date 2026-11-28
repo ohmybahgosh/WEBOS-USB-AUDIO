@@ -1,0 +1,733 @@
+#!/bin/sh
+# WEBOS-USB-AUDIO: turn on LG's hidden USB sound output on a rooted LG TV.
+#
+# webOS has a complete "USB headset and USB speaker" sound output (Settings
+# > Sound > Sound Out > Use Wired Speaker > USB Device), with automatic
+# switching, volume buttons and lip sync, that LG turns on only for the
+# 42" OLED Flex.  The sound daemon (audiod) offers it when configd's
+# profile.list holds "usbSoundOutput".  This adds that one name, through
+# LG's own setConfigs, and nothing else:
+#
+#   1. It checks first: audiod knows the name, the usb_speaker output is in
+#      audiod's config, the kernel has USB audio (built in, or LG's own
+#      module, which it loads), and configd answers with a list.
+#   2. It reads the live list and writes it back with "usbSoundOutput"
+#      added, every other entry kept as it was.  audiod picks it up at
+#      once: nothing restarts and nothing playing stops.
+#   3. configd saves every setConfigs as a user override in
+#      /var/preferences/configd_factory_db.json, which would hold the list
+#      forever, even after a firmware update changes LG's own list.  So right
+#      after, it takes its one entry out of that file again (backed up,
+#      checked, only when the value is exactly what it wrote).  The name then
+#      lives in memory only, and the startup hook adds it at every start.  A
+#      start without the hook, or removing the app, leaves a stock TV.
+#
+# It never writes a system partition, mounts over LG's files, restarts a
+# service or kills a process.  It never switches the sound to the USB device
+# by itself ("use" does, when asked).  "off" puts the sound back to the
+# output it had before, first, so nobody is left in silence.
+#
+# Runs as root under busybox sh, from the TV app (through the Homebrew
+# Channel's exec service), from its startup hook, or over SSH.  TiviBro can
+# turn the same thing on: the two share the state folder and the hook, and
+# each one's "off" only removes its own line in "owners".
+#
+# Usage: sh usb-audio.sh COMMAND
+#   status [--json]   supported?  on?  who turned it on?  the USB device, the
+#                     sound output, the last start
+#   check [--json]    read-only: would "on" work on this TV, and why not
+#   on                turn on now and at every start (adds the startup hook)
+#   off               sound back to the previous output, then turn off and
+#                     remove the hook (kept on while another app wants it)
+#   use               switch the sound to the plugged-in USB device now
+#   test [left|right] a 3 second tone through the current sound output
+#   report            a short report for asking for help
+#   apply             what the startup hook runs
+#   version
+#
+#   on and off take --owner APP_ID (another app sharing the switch).
+#
+# Paths can be moved under UA_ROOT for the tests.
+
+VERSION="1.0.0"
+R="${UA_ROOT:-}"
+HERE=$(cd "$(dirname "$0")" && pwd)
+SELF="$HERE/usb-audio.sh"
+HELPER="$HERE/ua.js"
+APP_ID=org.ohmybahgosh.usbaudio
+APPS="$R/media/developer/apps/usr/palm/applications"
+APP_DIR="$APPS/$APP_ID"
+# The Homebrew Channel, which runs this.  Its app being there shows the
+# apps' storage is mounted.
+HBC_APP="$APPS/org.webosbrew.hbchannel"
+
+# Shared with TiviBro (the contract in the README):
+#   owners       one line per app that wants it on ("ssh" when turned on over SSH)
+#   added        there when one of them added usbSoundOutput (LG's own is never removed)
+#   prev-output  the last Sound Out that wasn't the USB device
+DATA="$R/var/lib/webosbrew/usb-audio"
+OWNERS="$DATA/owners"
+ADDED="$DATA/added"
+PREV="$DATA/prev-output"
+# Every change, newest last: "DATE WHAT OLD-VALUE"
+LOG="$DATA/log"
+# The last start's result, one line
+LAST="$DATA/last-apply"
+BACKUPS="$DATA/backups"
+KEEP_BACKUPS="${UA_KEEP_BACKUPS:-3}"
+# The startup hook: the Homebrew Channel runs init.d with run-parts
+HOOK="$R/var/lib/webosbrew/init.d/50-usb-audio"
+# Per-start files, in RAM, in a folder only root can write
+RUN="$R/tmp/usb-audio"
+
+# configd's saved user overrides
+DB="$R/var/preferences/configd_factory_db.json"
+AUDIOD="$R/usr/sbin/audiod"
+OUT_CONF="$R/etc/palm/audiod/audiod_sound_output_config.json"
+SYS_MOD="$R/sys/module/snd_usb_audio"
+ASOUND="$R/proc/asound"
+OS_INFO="$R/var/run/nyx/os_info.json"
+LUNA="${UA_LUNA:-luna-send}"
+NODE="${UA_NODE:-}"
+MODPROBE="${UA_MODPROBE:-modprobe}"
+PAPLAY="${UA_PAPLAY:-paplay}"
+NYX="${UA_NYX:-nyx-cmd}"
+UNAME="${UA_UNAME:-uname}"
+# Seconds the startup hook waits for configd, at most
+WAIT="${UA_WAIT:-20}"
+GONE_WAIT="${UA_GONE_WAIT:-5}"
+
+FLAG=usbSoundOutput
+CFG=luna://com.webos.service.config
+SET=luna://com.webos.service.settings
+
+# ------------------------------------------------------------- helpers
+
+# UA_FAKE_ROOT lets the tests run as a normal user
+is_root() { [ "${UA_FAKE_ROOT:-}" = 1 ] || [ "$(id -u)" = 0 ]; }
+
+say() { printf '%s\n' "$*"; }
+die() { say "$*" >&2; exit 1; }
+now() { date +%s; }
+stamp() { date '+%Y-%m-%d %H:%M:%S'; }
+# luna-send reads its input, so give it none: from a pipe it would eat it
+luna() { "$LUNA" "$@" < /dev/null; }
+ok_answer() { case "$1" in *'"returnValue":true'*|*'"returnValue": true'*) return 0 ;; esac; return 1; }
+
+js() {
+    printf '"%s"' "$(printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr -d '\000-\010\013-\037' | tr '\t\n' '  ')"
+}
+jb() { if [ -n "$1" ]; then printf true; else printf false; fi; }
+jn() { case "$1" in ''|*[!0-9]*) printf 0 ;; *) printf '%s' "$1" ;; esac; }
+# Lines as a JSON array of strings
+jl() {
+    _jl='' _jf=''
+    _old_ifs=$IFS
+    IFS='
+'
+    for _x in $1; do [ -n "$_x" ] && { _jl="$_jl$_jf$(js "$_x")"; _jf=,; }; done
+    IFS=$_old_ifs
+    printf '[%s]' "$_jl"
+}
+
+secure_run() {
+    if [ -L "$RUN" ] || { [ -e "$RUN" ] && [ ! -d "$RUN" ]; }; then
+        mv -f "$RUN" "$RUN.bad.$$" 2>/dev/null || rm -f "$RUN"
+    fi
+    if [ -d "$RUN" ] && [ "$(stat -c %u "$RUN" 2>/dev/null)" != "$(id -u)" ]; then
+        mv -f "$RUN" "$RUN.bad.$$" 2>/dev/null
+    fi
+    mkdir -p "$RUN" && chmod 700 "$RUN"
+}
+secure_data() {
+    [ -L "$DATA" ] && die "$DATA is a link, not a folder.  Nothing was changed."
+    mkdir -p "$DATA" && chmod 755 "$DATA"
+}
+
+# write_file FILE VALUE: a new file, checked, then moved over the old one
+write_file() {
+    mkdir -p "${1%/*}" || return 1
+    printf '%s\n' "$2" > "$1.new" 2>/dev/null && [ "$(cat "$1.new" 2>/dev/null)" = "$2" ] && mv -f "$1.new" "$1" && return 0
+    rm -f "$1.new"
+    return 1
+}
+
+log_change() {
+    secure_data
+    printf '%s %s %s\n' "$(stamp)" "$1" "${2:-}" >> "$LOG"
+}
+
+find_node() {
+    [ -n "$NODE" ] && { say "$NODE"; return 0; }
+    for _n in /usr/bin/node /usr/local/bin/node; do
+        [ -x "$R$_n" ] && { say "$R$_n"; return 0; }
+    done
+    command -v node 2>/dev/null
+}
+helper() {
+    _hn=$(find_node)
+    [ -n "$_hn" ] || return 2
+    "$_hn" "$HELPER" "$@"
+}
+
+has_line() { printf '%s\n' "$1" | grep -qx -- "$2"; }
+# Lines that aren't empty
+lines() { printf '%s\n' "$1" | grep -v '^$'; }
+
+# ------------------------------------------------------------- configd
+
+# LIVE: what every service sees now, one name per line
+live_get() {
+    _la=$(luna -n 1 "$CFG/getConfigs" '{"configNames":["profile.list"]}' 2>/dev/null)
+    LIVE=$(printf '%s' "$_la" | helper list 2>/dev/null)
+}
+# STOCK: what LG ships, from the last layer that sets it (no user override)
+stock_get() {
+    _sa=$(luna -n 1 "$CFG/fullDump" '{}' 2>/dev/null)
+    _so=$(printf '%s' "$_sa" | helper stock 2>/dev/null)
+    _sr=$?
+    [ $_sr = 0 ] || return $_sr
+    STOCK=$(printf '%s\n' "$_so" | awk 'NR > 1')
+}
+# configd_up: answers within WAIT seconds (only the startup hook waits)
+configd_up() {
+    _cw=0
+    while :; do
+        live_get && return 0
+        [ "$_cw" -ge "${1:-0}" ] && return 1
+        sleep 1
+        _cw=$((_cw + 1))
+    done
+}
+# list_set LINES: write the whole list, read it back
+list_set() {
+    _lj=$(lines "$1" | helper array) || return 1
+    _ls=$(luna -n 1 "$CFG/setConfigs" "{\"configs\":{\"profile.list\":$_lj}}" 2>/dev/null)
+    ok_answer "$_ls" || return 1
+    _want=$(lines "$1")
+    live_get || return 1
+    [ "$(lines "$LIVE")" = "$_want" ]
+}
+with_flag() { lines "$1"; has_line "$1" "$FLAG" || say "$FLAG"; }
+without_flag() { lines "$1" | grep -vx -- "$FLAG"; }
+
+# The saved override: OVR is none, ours (stock, or stock plus the name),
+# other (someone else's value), nofile or bad
+override_state() {
+    OVR=nofile
+    [ -f "$DB" ] || return 0
+    _oo=$(helper override "$DB" 2>/dev/null) || { OVR=bad; return 0; }
+    case "$_oo" in
+        none) OVR=none; return 0 ;;
+    esac
+    _ov=$(printf '%s\n' "$_oo" | awk 'NR == 2')
+    _o1=$(with_flag "$STOCK" | helper array 2>/dev/null)
+    _o2=$(lines "$STOCK" | helper array 2>/dev/null)
+    if [ "$_ov" = "$_o1" ] || [ "$_ov" = "$_o2" ]; then OVR=ours; else OVR=other; fi
+}
+
+backup_db() {
+    [ -f "$DB" ] || return 0
+    secure_data
+    mkdir -p "$BACKUPS" || return 1
+    _bn="$BACKUPS/configd_factory_db.$(now).$1.json"
+    cp -p "$DB" "$_bn" || return 1
+    cmp -s "$DB" "$_bn" || return 1
+    # Keep the newest few (the names sort by time)
+    _bc=0
+    for _b in "$BACKUPS"/configd_factory_db.*; do [ -f "$_b" ] && _bc=$((_bc + 1)); done
+    for _b in "$BACKUPS"/configd_factory_db.*; do
+        [ "$_bc" -le "$KEEP_BACKUPS" ] && break
+        [ -f "$_b" ] && rm -f "$_b" && _bc=$((_bc - 1))
+    done
+    return 0
+}
+
+# clean_override: take this app's profile.list out of configd's saved file,
+# only when it's stock (+ the name).  CLEAN says what happened.
+clean_override() {
+    CLEAN=nofile
+    [ -f "$DB" ] || return 0
+    secure_run
+    cp -p "$DB" "$RUN/db.read" || { CLEAN=error; return 1; }
+    _c1=$(with_flag "$STOCK" | helper array) || { CLEAN=error; return 1; }
+    _c2=$(lines "$STOCK" | helper array) || { CLEAN=error; return 1; }
+    rm -f "$DB.new"
+    _cr=$(helper clean "$RUN/db.read" "$DB.new" "$_c1" "$_c2" 2>"$RUN/clean.err")
+    case "$_cr" in
+        absent) CLEAN=absent; rm -f "$DB.new"; return 0 ;;
+        other) CLEAN=other; rm -f "$DB.new"; return 0 ;;
+        cleaned) ;;
+        *) CLEAN=error; rm -f "$DB.new"; return 1 ;;
+    esac
+    # configd rewrites the file whenever any app saves a setting: if it
+    # changed while we looked, leave it, and the next start tries again
+    if ! cmp -s "$DB" "$RUN/db.read"; then CLEAN=busy; rm -f "$DB.new"; return 1; fi
+    chmod "$(stat -c %a "$DB" 2>/dev/null || echo 644)" "$DB.new" 2>/dev/null
+    backup_db clean || { CLEAN=error; rm -f "$DB.new"; return 1; }
+    mv -f "$DB.new" "$DB" || { CLEAN=error; rm -f "$DB.new"; return 1; }
+    log_change override-cleaned "$(lines "$LIVE" | tr '\n' ,)"
+    CLEAN=cleaned
+}
+
+# ------------------------------------------------------------- sound out
+
+sound_get() {
+    _sg=$(luna -n 1 "$SET/getSystemSettings" '{"category":"sound","keys":["soundOutput"]}' 2>/dev/null | tr -d '\n')
+    printf '%s' "$_sg" | sed -n 's/.*"soundOutput"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | awk 'NR == 1'
+}
+sound_set() {
+    _ss=$(luna -n 1 "$SET/setSystemSettings" "{\"category\":\"sound\",\"settings\":{\"soundOutput\":\"$1\"}}" 2>/dev/null)
+    ok_answer "$_ss" || return 1
+    _st=0
+    while [ "$_st" -lt 5 ]; do
+        [ "$(sound_get)" = "$1" ] && return 0
+        sleep 1
+        _st=$((_st + 1))
+    done
+    return 1
+}
+is_usb() { case "$1" in *usb*) return 0 ;; esac; return 1; }
+# Remember the output to go back to, when it isn't the USB device
+note_prev() {
+    _np=$(sound_get)
+    [ -n "$_np" ] || return 0
+    is_usb "$_np" && return 0
+    [ "$(cat "$PREV" 2>/dev/null)" = "$_np" ] && return 0
+    secure_data
+    write_file "$PREV" "$_np"
+}
+
+# ------------------------------------------------------------- the device
+
+# DEV_CARD, DEV_NAME, DEV_CH, DEV_RATES, DEV_PLAYING for the first USB card
+device() {
+    DEV_CARD='' DEV_NAME='' DEV_CH='' DEV_RATES='' DEV_PLAYING=''
+    [ -f "$ASOUND/cards" ] || return 1
+    _dv=$(awk '/USB-Audio/ { n = $1; sub(/.*USB-Audio - /, ""); print n; print; exit }' "$ASOUND/cards")
+    [ -n "$_dv" ] || return 1
+    DEV_CARD=$(printf '%s\n' "$_dv" | awk 'NR == 1')
+    DEV_NAME=$(printf '%s\n' "$_dv" | awk 'NR == 2')
+    _cd="$ASOUND/card$DEV_CARD"
+    if [ -f "$_cd/stream0" ]; then
+        DEV_CH=$(awk '/^Playback:/ { p = 1; next } /^Capture:/ { p = 0 } p && /Channels:/ && !c { c = $2 } END { print c }' "$_cd/stream0")
+        DEV_RATES=$(awk '/^Playback:/ { p = 1; next } /^Capture:/ { p = 0 } p && /Rates:/ && !r { sub(/.*Rates:[ \t]*/, ""); r = $0 } END { print r }' "$_cd/stream0")
+    fi
+    grep -q RUNNING "$_cd/pcm0p/sub0/status" 2>/dev/null && DEV_PLAYING=1
+    return 0
+}
+
+# ------------------------------------------------------------- the checks
+
+kernel_mod() {
+    _kr=$("$UNAME" -r 2>/dev/null)
+    [ -n "$_kr" ] || return 1
+    for _kd in "$R/lib/modules/$_kr" "$R/usr/lib/modules/$_kr"; do
+        [ -d "$_kd" ] || continue
+        _kf=$(find "$_kd" -name 'snd-usb-audio.ko*' 2>/dev/null | awk 'NR == 1')
+        [ -n "$_kf" ] && { say "$_kf"; return 0; }
+    done
+    return 1
+}
+kernel_state() {
+    if [ -d "$SYS_MOD" ]; then KERNEL=ready
+    elif kernel_mod >/dev/null; then KERNEL=module
+    else KERNEL=none
+    fi
+}
+# Load LG's own module, never another one
+kernel_load() {
+    kernel_state
+    [ "$KERNEL" = module ] || return 0
+    "$MODPROBE" snd_usb_audio >/dev/null 2>&1
+    if [ ! -d "$SYS_MOD" ]; then
+        _km=$(kernel_mod) && insmod "$_km" >/dev/null 2>&1
+    fi
+    [ -d "$SYS_MOD" ] && log_change module-loaded snd_usb_audio
+    [ -d "$SYS_MOD" ]
+}
+
+# check_all: FAILS holds one code per line, STATE what "on" would do
+check_all() {
+    FAILS=''
+    _fail() { FAILS="$FAILS$1
+"; }
+    is_root || _fail root
+    if [ -z "$(find_node)" ]; then _fail node; fi
+    grep -q "$FLAG" "$AUDIOD" 2>/dev/null || _fail audiod
+    grep -q '"usb_speaker"' "$OUT_CONF" 2>/dev/null || _fail output
+    kernel_state
+    [ "$KERNEL" = none ] && _fail kernel
+    LIVE='' STOCK='' LIVE_OK='' STOCK_OK=''
+    if [ -n "$(find_node)" ]; then
+        if live_get; then LIVE_OK=1; else _fail list; fi
+        if stock_get; then STOCK_OK=1; else _fail stock; fi
+    fi
+    FAILS=$(lines "$FAILS")
+    [ -z "$FAILS" ]
+}
+why() {
+    case "$1" in
+        root) say "It isn't running as root.  Root through the Homebrew Channel is needed." ;;
+        node) say "This TV has no node, which it needs to read and write configd's settings safely." ;;
+        audiod) say "This TV's sound daemon (audiod) doesn't know the USB sound output." ;;
+        output) say "This TV's audiod config has no usb_speaker output." ;;
+        kernel) say "This TV's kernel has no USB audio driver, and LG didn't ship one as a module." ;;
+        list) say "configd didn't answer with profile.list as a list of names." ;;
+        stock) say "configd's layers don't say what LG ships in profile.list." ;;
+        *) say "$1" ;;
+    esac
+}
+
+# ------------------------------------------------------------- owners
+
+owners() { grep -v '^$' "$OWNERS" 2>/dev/null; }
+owner_add() {
+    has_line "$(owners)" "$1" && return 0
+    secure_data
+    { owners; say "$1"; } > "$OWNERS.new" && mv -f "$OWNERS.new" "$OWNERS"
+}
+owner_del() {
+    [ -f "$OWNERS" ] || return 0
+    { owners | grep -vx -- "$1"; } > "$OWNERS.new"
+    mv -f "$OWNERS.new" "$OWNERS"
+}
+# Who's asking: this app (run from its folder), --owner, or SSH
+default_owner() {
+    case "$HERE" in "$APP_DIR"/*|"$APP_DIR") say "$APP_ID" ;; *) say ssh ;; esac
+}
+
+# An app folder gone is an uninstall only when the apps' storage is there
+# (the Homebrew Channel's app is), the app isn't being updated, and it's
+# still gone a few seconds later.  "ssh" is never gone.
+app_gone() {
+    [ "$1" = ssh ] && return 1
+    case "$1" in ''|*/*|.*) return 1 ;; esac
+    if [ -f "$DATA/updating.$1" ]; then
+        _ui=$(cat "$DATA/updating.$1" 2>/dev/null)
+        case "$_ui" in ''|*[!0-9]*) _ui=0 ;; esac
+        [ $(($(now) - _ui)) -lt 900 ] && return 1
+    fi
+    [ -f "$APPS/$1/appinfo.json" ] && return 1
+    [ -f "$HBC_APP/appinfo.json" ] || return 1
+    sleep "$GONE_WAIT"
+    [ ! -f "$APPS/$1/appinfo.json" ] && [ -f "$HBC_APP/appinfo.json" ]
+}
+
+# ------------------------------------------------------------- the hook
+
+hook_install() {
+    secure_data
+    # At a start it runs from the copies here, so it works without the app
+    if ! [ "$SELF" -ef "$DATA/usb-audio.sh" ]; then
+        cp "$SELF" "$DATA/usb-audio.sh.new" && mv -f "$DATA/usb-audio.sh.new" "$DATA/usb-audio.sh" || return 1
+        cp "$HELPER" "$DATA/ua.js.new" && mv -f "$DATA/ua.js.new" "$DATA/ua.js" || return 1
+    fi
+    mkdir -p "${HOOK%/*}" || return 1
+    cat > "$HOOK.new" <<EOF
+#!/bin/sh
+# Added by USB Audio (or TiviBro): turns on LG's USB sound output at every start.
+# Turn it off in the app, or: sh /var/lib/webosbrew/usb-audio/usb-audio.sh off
+S=/var/lib/webosbrew/usb-audio/usb-audio.sh
+[ -f "\$S" ] && (sh "\$S" apply < /dev/null > /var/lib/webosbrew/usb-audio/boot.log 2>&1 &)
+exit 0
+EOF
+    chmod 755 "$HOOK.new" && mv -f "$HOOK.new" "$HOOK"
+}
+hook_remove() { rm -f "$HOOK"; }
+
+ver_of() { sed -n 's/^VERSION="\([^"]*\)".*/\1/p' "$1" 2>/dev/null | awk 'NR == 1'; }
+# A >= B, for dotted numbers
+ver_ge() {
+    awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
+        for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'
+}
+# After an app update, the copies the hook runs get the newer script
+refresh_copy() {
+    _ac="$APP_DIR/assets/usb-audio.sh"
+    [ -f "$_ac" ] && [ -f "$DATA/usb-audio.sh" ] || return 0
+    [ "$_ac" -ef "$DATA/usb-audio.sh" ] && return 0
+    cmp -s "$_ac" "$DATA/usb-audio.sh" && return 0
+    ver_ge "$(ver_of "$_ac")" "$(ver_of "$DATA/usb-audio.sh")" || return 0
+    cp "$_ac" "$DATA/usb-audio.sh.new" && mv -f "$DATA/usb-audio.sh.new" "$DATA/usb-audio.sh"
+    [ -f "$APP_DIR/assets/ua.js" ] && cp "$APP_DIR/assets/ua.js" "$DATA/ua.js.new" && mv -f "$DATA/ua.js.new" "$DATA/ua.js"
+    return 0
+}
+
+# ------------------------------------------------------------- commands
+
+cmd_check() {
+    if check_all; then
+        if has_line "$STOCK" "$FLAG"; then
+            say "LG already turned the USB sound output on for this TV.  Nothing to do."
+        elif has_line "$LIVE" "$FLAG"; then
+            say "Yes: it's supported, and it's on."
+        else
+            say "Yes: this TV supports it.  \"on\" would add $FLAG to profile.list."
+        fi
+        [ "$KERNEL" = module ] && say "USB audio is LG's loadable module here: \"on\" loads it."
+        return 0
+    fi
+    say "No, it can't be turned on here:"
+    printf '%s\n' "$FAILS" | while read -r _f; do say "  - $(why "$_f")"; done
+    return 1
+}
+
+cmd_on() {
+    _ow=${1:-$(default_owner)}
+    is_root || die "$(why root)"
+    if ! check_all; then
+        say "Not turned on:"
+        printf '%s\n' "$FAILS" | while read -r _f; do say "  - $(why "$_f")"; done
+        exit 1
+    fi
+    if has_line "$STOCK" "$FLAG"; then
+        say "LG already turned the USB sound output on for this TV.  Nothing was changed."
+        return 0
+    fi
+    secure_data
+    note_prev
+    if ! kernel_load; then
+        die "LG's USB audio module didn't load.  Nothing was changed."
+    fi
+    if ! has_line "$LIVE" "$FLAG"; then
+        backup_db on || die "Could not back up $DB.  Nothing was changed."
+        _old=$(lines "$LIVE" | tr '\n' ,)
+        if ! list_set "$(with_flag "$LIVE")"; then
+            die "configd didn't take the new list.  Check \"status\": nothing else was changed."
+        fi
+        log_change flag-added "$_old"
+    else
+        log_change flag-adopted "$(lines "$LIVE" | tr '\n' ,)"
+    fi
+    write_file "$ADDED" 1
+    owner_add "$_ow"
+    hook_install || say "Warning: the startup hook couldn't be written, so it won't come back after a restart."
+    clean_override
+    case "$CLEAN" in
+        cleaned|absent|nofile) ;;
+        other) say "Note: another tool saved its own profile.list in configd, so that was left alone." ;;
+        *) say "Note: configd's saved copy couldn't be cleaned ($CLEAN).  It stays on after a restart anyway, and the next start tries again." ;;
+    esac
+    say "USB sound is on.  Plug in a USB headset, speaker or DAC, or pick it in Settings > Sound > Sound Out > Use Wired Speaker > USB Device."
+}
+
+cmd_off() {
+    _ow=${1:-}
+    is_root || die "$(why root)"
+    # Who stays on after this one goes
+    if [ -n "$_ow" ]; then _gone=$_ow; else _gone="$APP_ID
+ssh"; fi
+    _left=''
+    for _o in $(owners); do
+        has_line "$_gone" "$_o" || _left="$_left$_o
+"
+    done
+    _left=$(lines "$_left")
+    if [ -n "$_left" ]; then
+        for _g in $_gone; do owner_del "$_g"; done
+        say "Still on, for: $(printf '%s' "$_left" | tr '\n' ' ')"
+        return 0
+    fi
+    undo || exit 1
+    say "USB sound is off, and the TV is as LG ships it."
+}
+
+# undo: sound back first, then the name out of the list, the saved copy
+# cleaned, the hook and the state folder removed
+undo() {
+    _cur=$(sound_get)
+    if is_usb "$_cur"; then
+        _to=$(cat "$PREV" 2>/dev/null)
+        if [ -z "$_to" ] || is_usb "$_to"; then _to=tv_speaker; fi
+        if ! sound_set "$_to"; then
+            say "Couldn't move the sound off the USB device (to $_to), so nothing was turned off.  Pick another Sound Out and try again."
+            return 1
+        fi
+        log_change sound-back "$_cur"
+    fi
+    if configd_up 0 && stock_get; then
+        if has_line "$LIVE" "$FLAG" && [ -f "$ADDED" ] && ! has_line "$STOCK" "$FLAG"; then
+            backup_db off
+            _old=$(lines "$LIVE" | tr '\n' ,)
+            if ! list_set "$(without_flag "$LIVE")"; then
+                say "configd didn't take the list without $FLAG.  Nothing else was changed."
+                return 1
+            fi
+            log_change flag-removed "$_old"
+        fi
+        clean_override
+        case "$CLEAN" in
+            cleaned|absent|nofile|other) ;;
+            *) say "configd's saved copy couldn't be cleaned ($CLEAN), so the startup hook stays to try again."
+               return 1 ;;
+        esac
+    else
+        say "configd didn't answer, so nothing was turned off."
+        return 1
+    fi
+    hook_remove
+    [ -d "$DATA" ] && [ ! -L "$DATA" ] && rm -rf "$DATA"
+    [ -d "$RUN" ] && [ ! -L "$RUN" ] && rm -rf "$RUN"
+    return 0
+}
+
+last() {
+    secure_data
+    write_file "$LAST" "$(now) $*"
+    say "$(date): $*"
+}
+
+# At every start, from the hook: one try, never a loop
+cmd_apply() {
+    [ -n "$(owners)" ] || { say "No owners: nothing to do."; return 0; }
+    refresh_copy
+    # Owners whose app was uninstalled
+    for _o in $(owners); do
+        if app_gone "$_o"; then owner_del "$_o"; log_change owner-gone "$_o"; fi
+    done
+    if [ -z "$(owners)" ]; then
+        if undo; then say "$(date): the app that turned it on was removed, so it was turned off."
+        else last "uninstalled, but turning off didn't finish: the next start tries again"; fi
+        return 0
+    fi
+    if ! configd_up "$WAIT"; then last "configd didn't answer"; return 0; fi
+    if ! stock_get; then last "couldn't read LG's list"; return 0; fi
+    if has_line "$STOCK" "$FLAG"; then last "LG already turns it on"; return 0; fi
+    grep -q "$FLAG" "$AUDIOD" 2>/dev/null || { last "audiod doesn't know $FLAG (firmware changed?)"; return 0; }
+    if ! kernel_load; then last "LG's USB audio module didn't load"; return 0; fi
+    if ! has_line "$LIVE" "$FLAG"; then
+        backup_db apply
+        if ! list_set "$(with_flag "$LIVE")"; then last "configd didn't take the list"; return 0; fi
+        log_change flag-added "boot"
+    fi
+    write_file "$ADDED" 1
+    clean_override
+    note_prev
+    last "on (saved copy: $CLEAN)"
+}
+
+cmd_use() {
+    is_root || die "$(why root)"
+    device || die "No USB sound device is plugged in."
+    if ! live_get || ! has_line "$LIVE" "$FLAG"; then die "USB sound is off.  Turn it on first."; fi
+    _cur=$(sound_get)
+    is_usb "$_cur" && { say "The sound already goes to $DEV_NAME."; return 0; }
+    note_prev
+    sound_set usb_speaker || die "webOS didn't switch to the USB device."
+    log_change sound-usb "$_cur"
+    say "The sound now goes to $DEV_NAME."
+}
+
+cmd_test() {
+    _side=${1:-both}
+    case "$_side" in both|left|right) ;; *) die "Usage: sh usb-audio.sh test [left|right]" ;; esac
+    secure_run
+    helper tone "$RUN/tone.wav" 3 "$_side" || die "Couldn't make the test tone."
+    "$PAPLAY" "$RUN/tone.wav" < /dev/null || die "paplay couldn't play it."
+    say "Played a 3 second tone ($_side) through $(sound_get)."
+}
+
+# ------------------------------------------------------------- status
+
+firmware() { sed -n 's/.*"webos_manufacturing_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OS_INFO" 2>/dev/null | awk 'NR == 1'; }
+webos() { sed -n 's/.*"webos_release"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OS_INFO" 2>/dev/null | awk 'NR == 1'; }
+chip() { "$NYX" DeviceInfo query device_name 2>/dev/null | awk 'NR == 1'; }
+
+# STATE: on, off, lg (LG turns it on), unavailable
+gather() {
+    check_all
+    _cok=$?
+    SOUND=$(sound_get)
+    device
+    if [ -n "$STOCK_OK" ] && has_line "$STOCK" "$FLAG"; then STATE=lg
+    elif [ -n "$LIVE_OK" ] && has_line "$LIVE" "$FLAG"; then STATE=on
+    elif [ $_cok = 0 ]; then STATE=off
+    else STATE=unavailable
+    fi
+    if [ -n "$STOCK_OK" ]; then override_state; else OVR=unknown; fi
+}
+
+status_json() {
+    gather
+    _lr=$(cat "$LAST" 2>/dev/null)
+    printf '{"version":%s,"state":%s,"supported":%s,"fails":%s,' \
+        "$(js "$VERSION")" "$(js "$STATE")" "$(jb "$( [ -z "$FAILS" ] && echo 1)")" "$(jl "$FAILS")"
+    printf '"flagLive":%s,"flagStock":%s,"owners":%s,"added":%s,"hook":%s,"override":%s,"kernel":%s,' \
+        "$(jb "$( has_line "$LIVE" "$FLAG" && echo 1)")" "$(jb "$( has_line "$STOCK" "$FLAG" && echo 1)")" \
+        "$(jl "$(owners)")" "$(jb "$( [ -f "$ADDED" ] && echo 1)")" "$(jb "$( [ -f "$HOOK" ] && echo 1)")" \
+        "$(js "$OVR")" "$(js "$KERNEL")"
+    printf '"soundOutput":%s,"usbOutput":%s,"prevOutput":%s,' \
+        "$(js "$SOUND")" "$(jb "$(is_usb "$SOUND" && echo 1)")" "$(js "$(cat "$PREV" 2>/dev/null)")"
+    printf '"device":{"present":%s,"card":%s,"name":%s,"channels":%s,"rates":%s,"playing":%s},' \
+        "$(jb "$DEV_NAME")" "$(js "$DEV_CARD")" "$(js "$DEV_NAME")" "$(js "$DEV_CH")" "$(js "$DEV_RATES")" "$(jb "$DEV_PLAYING")"
+    printf '"lastApply":{"time":%s,"result":%s}}\n' "$(jn "${_lr%% *}")" "$(js "${_lr#* }")"
+}
+
+status_text() {
+    gather
+    case "$STATE" in
+        on) say "USB sound: On" ;;
+        off) say "USB sound: Off" ;;
+        lg) say "USB sound: On (LG turns it on for this TV)" ;;
+        *) say "USB sound: Not available on this TV"
+           printf '%s\n' "$FAILS" | while read -r _f; do say "  - $(why "$_f")"; done ;;
+    esac
+    [ -n "$(owners)" ] && say "Turned on by: $(owners | tr '\n' ' ')"
+    if [ -n "$DEV_NAME" ]; then
+        _pl=''; [ -n "$DEV_PLAYING" ] && _pl=', playing'
+        say "USB device: $DEV_NAME (card $DEV_CARD, $DEV_CH channels, $DEV_RATES Hz$_pl)"
+    else
+        say "USB device: none plugged in"
+    fi
+    say "Sound Out: ${SOUND:-unknown}"
+    case "$OVR" in
+        ours) if [ -f "$HOOK" ]; then say "configd's saved copy: has the list (the next start cleans it)"
+              else say "configd's saved copy: has the list, so it stays on after a restart (\"on\" takes over and cleans it)"; fi ;;
+        other) say "configd's saved copy: another tool's profile.list, left alone" ;;
+        bad) say "configd's saved copy: can't be read" ;;
+    esac
+    [ "$KERNEL" = module ] && say "USB audio: LG's loadable module (not loaded yet)"
+    _lr=$(cat "$LAST" 2>/dev/null)
+    [ -n "$_lr" ] && say "Last start: $(date -d "@${_lr%% *}" 2>/dev/null || echo "${_lr%% *}"): ${_lr#* }"
+    return 0
+}
+
+report() {
+    _mi=$(luna -n 1 luna://com.webos.service.tv.systemproperty/getSystemInfo '{"keys":["modelName","sdkVersion"]}' 2>/dev/null | tr -d '\n')
+    say "USB Audio $VERSION report, $(stamp)"
+    say "Model: $(printf '%s' "$_mi" | sed -n 's/.*"modelName"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
+    say "webOS: $(webos)  firmware: $(firmware)  chip: $(chip)  kernel: $("$UNAME" -r 2>/dev/null)"
+    say "node: $("$(find_node)" -v 2>/dev/null)"
+    say ""
+    status_text
+    say ""
+    say "Live list: $(lines "$LIVE" | tr '\n' ' ')"
+    say "LG's list: $(lines "$STOCK" | tr '\n' ' ')"
+    say ""
+    say "Sound cards:"
+    cat "$ASOUND/cards" 2>/dev/null
+    say ""
+    say "Changes:"
+    tail -n 20 "$LOG" 2>/dev/null
+    return 0
+}
+
+# ------------------------------------------------------------- main
+
+_owner=''
+case "${2:-}" in --owner) _owner=${3:-}; [ -n "$_owner" ] || die "--owner needs an app id" ;; esac
+case "$_owner" in *[!A-Za-z0-9._-]*) die "That isn't an app id: $_owner" ;; esac
+
+case "${1:-status}" in
+    status) if [ "${2:-}" = --json ]; then status_json; else status_text; fi ;;
+    check) if [ "${2:-}" = --json ]; then status_json; else cmd_check; fi ;;
+    on) cmd_on "$_owner" ;;
+    off) cmd_off "$_owner" ;;
+    use) cmd_use ;;
+    test) cmd_test "${2:-}" ;;
+    report) report ;;
+    apply) cmd_apply ;;
+    version) say "$VERSION" ;;
+    *) die "Usage: sh usb-audio.sh status|check|on|off|use|test|report|apply|version" ;;
+esac

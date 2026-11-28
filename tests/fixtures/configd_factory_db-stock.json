@@ -1,0 +1,25 @@
+{
+    "com.webos.service.config": {
+        "usrDefined": [
+            "system.collectDevLogs",
+            "glasshouse.remoteKeys",
+            "com.webos.service.preloadmanager.supportAppList"
+        ]
+    },
+    "system": {
+        "collectDevLogs": true
+    },
+    "glasshouse": {
+        "remoteKeys": {
+            "keys": {}
+        }
+    },
+    "com.webos.service.preloadmanager": {
+        "supportAppList": [
+            {
+                "appId": "com.example.app",
+                "requiredMemory": 100
+            }
+        ]
+    }
+}

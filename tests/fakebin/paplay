@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "paplay $*" >> "$UA_ROOT/.luna.log"
+[ -s "$1" ]

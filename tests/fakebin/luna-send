@@ -1,0 +1,45 @@
+#!/bin/sh
+# Stands in for luna-send in the tests, with a small configd:
+#   $UA_ROOT/.live       profile.list as configd has it now, one name per line
+#   $UA_ROOT/.fulldump   what fullDump answers (LG's layers)
+#   $UA_ROOT/.sound      Sound Out (tv_speaker unless set)
+# setConfigs saves the value as a user override in configd_factory_db.json,
+# as configd does.  Every call is logged to $UA_ROOT/.luna.log.
+#   FAKE_CONFIGD_DOWN   configd doesn't answer
+#   FAKE_SET_FAIL       configd refuses setConfigs
+#   FAKE_SOUND_FAIL     webOS refuses to change Sound Out
+printf '%s\n' "$*" >> "$UA_ROOT/.luna.log"
+case "$*" in
+    *service.config/*)
+        [ -n "${FAKE_CONFIGD_DOWN:-}" ] && { echo '{"returnValue":false,"errorText":"Service does not exist"}'; exit 1; } ;;
+esac
+case "$*" in
+    *service.config/getConfigs*)
+        python3 -c "import json,sys
+l=[x for x in open(sys.argv[1]).read().split('\n') if x]
+print(json.dumps({'subscribed':False,'configs':{'profile.list':l},'returnValue':True},indent=4))" "$UA_ROOT/.live" ;;
+    *service.config/fullDump*)
+        cat "$UA_ROOT/.fulldump" ;;
+    *service.config/setConfigs*)
+        [ -n "${FAKE_SET_FAIL:-}" ] && { echo '{"returnValue":false,"errorText":"busy"}'; exit 0; }
+        python3 -c "import json,sys
+a=json.loads(sys.argv[1])['configs']['profile.list']
+open(sys.argv[2],'w').write(''.join(x+'\n' for x in a))
+db=sys.argv[3]
+try: d=json.load(open(db))
+except Exception: d={}
+c=d.setdefault('com.webos.service.config',{}).setdefault('usrDefined',[])
+if 'profile.list' not in c: c.append('profile.list')
+d.setdefault('profile',{})['list']=a
+open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/preferences/configd_factory_db.json"
+        echo '{"returnValue":true}' ;;
+    *getSystemSettings*soundOutput*)
+        printf '{"subscribed":false,"category":"sound","method":"getSystemSettings","settings":{"soundOutput":"%s"},"returnValue":true}\n' "$(cat "$UA_ROOT/.sound" 2>/dev/null || echo tv_speaker)" ;;
+    *setSystemSettings*soundOutput*)
+        [ -n "${FAKE_SOUND_FAIL:-}" ] && { echo '{"returnValue":false,"errorText":"busy"}'; exit 0; }
+        printf '%s' "$4" | sed -n 's/.*"soundOutput":"\([^"]*\)".*/\1/p' > "$UA_ROOT/.sound"
+        echo '{"returnValue":true}' ;;
+    *getSystemInfo*)
+        echo '{"modelName":"OLED65C2PUA","sdkVersion":"10.3.1","returnValue":true}' ;;
+    *) echo '{"returnValue":true}' ;;
+esac

@@ -1,0 +1,45 @@
+{
+    "com.webos.service.config": {
+        "usrDefined": [
+            "system.collectDevLogs",
+            "glasshouse.remoteKeys",
+            "com.webos.service.preloadmanager.supportAppList",
+            "profile.list"
+        ]
+    },
+    "system": {
+        "collectDevLogs": true
+    },
+    "glasshouse": {
+        "remoteKeys": {
+            "keys": {}
+        }
+    },
+    "com.webos.service.preloadmanager": {
+        "supportAppList": [
+            {
+                "appId": "com.example.app",
+                "requiredMemory": 100
+            }
+        ]
+    },
+    "profile": {
+        "list": [
+            "audioRenderer",
+            "broadcast",
+            "camera",
+            "edid",
+            "hdmi",
+            "home",
+            "idleApp",
+            "keyfilter",
+            "mrcu",
+            "musicRecognition",
+            "storeDemo",
+            "thinq",
+            "tts",
+            "universalControl",
+            "usbSoundOutput"
+        ]
+    }
+}
