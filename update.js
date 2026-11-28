@@ -26,8 +26,8 @@ var path = require('path');
 var crypto = require('crypto');
 
 // The release signing key and its backup (minisign's format)
-var RELEASE_PUBKEY = 'RELEASE-KEY-NOT-MADE-YET';
-var RELEASE_PUBKEY_BACKUP = 'BACKUP-KEY-NOT-MADE-YET';
+var RELEASE_PUBKEY = 'RWSDdHhQ+30EVGuQmNHSpx2sSXxF0eXZ9TxATSIut9OZbk+dcVba3jN3';
+var RELEASE_PUBKEY_BACKUP = 'RWT8uEU8hVPvT/mTfk3MR2QRIRfO2Fx3ICGeLnWNY5iV5S377Q7z9I77';
 
 var REPO = 'ohmybahgosh/WEBOS-USB-AUDIO';
 var APP = 'org.ohmybahgosh.usbaudio';

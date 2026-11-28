@@ -1,0 +1,32 @@
+# Security
+
+USB Audio runs as root on your TV, through the Homebrew Channel.  This page lists everything it does with that, how its updates are checked, and how to report a problem.
+
+## Reporting a problem
+
+Please don't open a public issue for a security problem.  Use GitHub's private vulnerability reporting on this repository (Security > Report a vulnerability).  You'll get an answer within a few days.
+
+## What it does as root
+
+- **Reads:** configd's settings (`getConfigs`, `fullDump`), the sound settings (`getSystemSettings`), `/proc/asound`, `/sys/module/snd_usb_audio`, `/usr/sbin/audiod` (only to look for one word in it), `/etc/palm/audiod/audiod_sound_output_config.json`, `/var/preferences/configd_factory_db.json` and the TV's model and versions.
+- **Changes one setting:** it adds `usbSoundOutput` to configd's `profile.list`, through LG's own `setConfigs`, keeping every other entry as it was.  "Off" takes that one name out again.
+- **Edits one file:** it takes its own `profile.list` entry out of `/var/preferences/configd_factory_db.json`, so nothing stays saved.  It only does that when the saved value is exactly what it wrote.  The file is backed up first (the last 3 are kept), checked as JSON, compared so that the only difference is that entry, and moved into place in one step.
+- **Sound Out:** only when you ask ("Use the USB device now"), and when turning off, to put the sound back on the output you had before.
+- **Loads LG's own module:** on TVs where USB audio is a module rather than built in, it loads LG's `snd-usb-audio` for the running kernel with `modprobe`.  Never a downloaded one.
+- **Plays a test tone** with `paplay`, when you ask.
+- **Its own files:** `/var/lib/webosbrew/usb-audio/` (settings, the copy the startup hook runs, backups, a log) and the startup hook `/var/lib/webosbrew/init.d/50-usb-audio`.  Per-start files go in `/tmp/usb-audio/`, a folder only root can write.
+
+It never writes a system partition, mounts over LG's files, restarts a service or kills a process.  It never touches another app's files or settings.
+
+## Network
+
+The only network request is the update check, and only when the app is open or you ask: GitHub's latest release of this repository.
+
+## Signed releases
+
+Each release's Homebrew Channel manifest, IPK, script, translated changelogs and `SHA256SUMS` are signed with the project's Ed25519 release key, in minisign's format.  The app only offers an update whose manifest is signed with one of these keys, and only installs that version's own IPK from this repository's releases.  The Homebrew Channel then checks the IPK against the signed SHA-256.
+
+- Release key: `RWSDdHhQ+30EVGuQmNHSpx2sSXxF0eXZ9TxATSIut9OZbk+dcVba3jN3`
+- Backup key: `RWT8uEU8hVPvT/mTfk3MR2QRIRfO2Fx3ICGeLnWNY5iV5S377Q7z9I77`
+
+Check a file by hand with `minisign -Vm FILE -P <key>`.  The private keys have never been in this repository.
