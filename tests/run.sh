@@ -23,9 +23,10 @@ KERNEL=5.4.268-329.ptl4tv.5
 setup() {
     T=$(mktemp -d "${TMPDIR:-/tmp}/uatest.XXXXXX")
     export PATH="$PATH0"
-    export UA_ROOT="$T/root" UA_FAKE_ROOT=1 UA_WAIT=0 UA_GONE_WAIT=0
+    export UA_ROOT="$T/root" UA_FAKE_ROOT=1 UA_WAIT=0 UA_GONE_WAIT=0 UA_NOWATCH=1 UA_UNPLUG_WAIT=0
     export UA_LUNA="$HERE/fakebin/luna-send" UA_MODPROBE="$HERE/fakebin/modprobe" UA_PAPLAY="$HERE/fakebin/paplay"
     export UA_UNAME="$HERE/fakebin/uname" UA_NYX="$HERE/fakebin/nyx-cmd" UA_NODE="$NODE0"
+    unset FAKE_SUB_HOLD UA_WATCH_TRIES UA_WATCH_RETRY
     unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
     unset UA_RELEASE_BASE UA_API_BASE UA_RELEASE_PUBKEY
     mkdir -p "$UA_ROOT/usr/sbin" "$UA_ROOT/etc/palm/audiod" "$UA_ROOT/var/preferences" "$UA_ROOT/var/run/nyx" \
@@ -34,6 +35,7 @@ setup() {
     printf 'ELF\001 mSupportUsbSoundOutput usbSoundOutput is not supported\000gaming\n' > "$UA_ROOT/usr/sbin/audiod"
     printf '{"soundOutputList":[{"name":"tv_speaker"},{"name":"usb_speaker","postProcessing":"not_use"}]}\n' > "$UA_ROOT/etc/palm/audiod/audiod_sound_output_config.json"
     cp "$FIX/cards-none" "$UA_ROOT/proc/asound/cards"
+    cp "$FIX/cards-none" "$UA_ROOT/.cards-none"
     cp "$FIX/configd_factory_db-stock.json" "$UA_ROOT/var/preferences/configd_factory_db.json"
     cp "$FIX/stock.list" "$UA_ROOT/.live"
     cp "$FIX/fullDump-c2.json" "$UA_ROOT/.fulldump"
@@ -43,6 +45,9 @@ setup() {
     : > "$UA_ROOT/.luna.log"
 }
 teardown() {
+    _wp=$(cat "$UA_ROOT/tmp/usb-audio/watch.pid" 2>/dev/null)
+    [ -n "$_wp" ] && kill "$_wp" 2>/dev/null
+    pkill -f "$T/root" 2>/dev/null
     [ -n "${REL_PID:-}" ] && kill "$REL_PID" 2>/dev/null
     REL_PID=''
     rm -rf "$T"
@@ -693,13 +698,78 @@ test_changes() {
     check "no other heading" lacks "## ["
 }
 
+unplug() { cp "$FIX/cards-none" "$UA_ROOT/proc/asound/cards"; }
+test_unplug_restores() {
+    # LG picks plain TV Speaker after an unplug: the output from before comes back
+    run on
+    plug; echo usb_speaker > "$UA_ROOT/.sound"
+    unplug; echo tv_speaker > "$UA_ROOT/.sound"
+    run sound-event usb_speaker tv_speaker
+    check "previous output back" is "$(sound)" tv_speaker_external_arc
+    check "logged" grep -q 'sound-restored tv_speaker -> tv_speaker_external_arc' "$(DATA)/log"
+}
+test_unplug_lg_right() {
+    run on
+    unplug; echo tv_speaker_external_arc > "$UA_ROOT/.sound"
+    : > "$UA_ROOT/.luna.log"
+    run sound-event usb_speaker tv_speaker_external_arc
+    check "nothing set" not_called setSystemSettings
+}
+test_by_hand_kept() {
+    # Chosen by hand with the device still plugged in: kept, and remembered
+    run on
+    plug; echo tv_speaker > "$UA_ROOT/.sound"
+    run sound-event usb_speaker tv_speaker
+    check "kept" is "$(sound)" tv_speaker
+    check "remembered" is "$(cat "$(DATA)/prev-output")" tv_speaker
+}
+test_user_change_remembered() {
+    run on
+    echo external_optical > "$UA_ROOT/.sound"
+    run sound-event tv_speaker_external_arc external_optical
+    check "remembered" is "$(cat "$(DATA)/prev-output")" external_optical
+    run sound-event external_optical usb_speaker
+    check "usb never remembered" is "$(cat "$(DATA)/prev-output")" external_optical
+}
+test_event_when_off() {
+    run sound-event tv_speaker external_optical
+    check "nothing written" test ! -e "$(DATA)"
+}
+test_watch_loop() {
+    run on
+    plug
+    printf 'usb_speaker\nunplug\ntv_speaker\n' > "$UA_ROOT/.sound-events"
+    unset UA_NOWATCH
+    export UA_WATCH_TRIES=1 UA_WATCH_RETRY=0
+    run watch
+    check "exit 0" is "$RC" 0
+    check "restored after the unplug" is "$(sound)" tv_speaker_external_arc
+    check "no pid left" test ! -e "$UA_ROOT/tmp/usb-audio/watch.pid"
+}
+test_watch_started_and_stopped() {
+    unset UA_NOWATCH
+    export FAKE_SUB_HOLD=1
+    run on
+    _w=0; while [ ! -s "$UA_ROOT/tmp/usb-audio/watch.pid" ] && [ $_w -lt 30 ]; do sleep 0.1; _w=$((_w + 1)); done
+    _pid=$(cat "$UA_ROOT/tmp/usb-audio/watch.pid" 2>/dev/null)
+    check "watcher running" kill -0 "${_pid:-999999}"
+    json
+    check "status says watching" is "$(field watching)" true
+    run off
+    sleep 0.3
+    # Gone, or a zombie nobody reaps (a container's first process may not)
+    check "watcher stopped" eval "! kill -0 ${_pid:-999999} 2>/dev/null || grep -q '^[0-9]* ([^)]*) Z' /proc/${_pid:-999999}/stat"
+    check "off" live_is_stock
+}
+
 for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
     off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
     restart_apply restart_without_hook apply_no_settings apply_configd_late apply_firmware_changed \
     uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy copy_from_tivibro copy_needs_helper \
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
-    update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes; do
+    update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes \
+    unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped; do
     t "$c" "test_$c"
 done
 

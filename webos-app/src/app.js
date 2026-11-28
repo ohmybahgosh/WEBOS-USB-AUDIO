@@ -150,7 +150,7 @@
             sub = T('This TV has LG\'s USB sound output, switched off.  Turn it on to use USB headsets, speakers and DACs.');
         } else if (s.usbOutput && d.present) {
             dot = 'dot-ok'; headCls = 'lit';
-            head = d.playing ? T('Playing through USB') : T('USB sound is on');
+            head = T('Sound goes to USB');
             sub = T('The TV\'s sound goes to {name}.', { name: d.name });
         } else if (d.present) {
             dot = 'dot-warn'; headCls = 'part';
@@ -171,7 +171,8 @@
         f += row(T('Sound Out'), esc(outName(s.soundOutput)), s.usbOutput ? 'ok' : '');
         if (d.present) {
             f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
-            f += row(T('Playing'), d.playing ? esc(T('Yes')) : esc(T('No, nothing is playing to it')), d.playing ? 'ok' : 'dim');
+            // The TV keeps the stream open while it's the Sound Out, even with nothing playing
+            f += row(T('Sound to it'), d.playing ? esc(T('Yes, the TV\'s sound goes to it')) : esc(T('No, it\'s not the Sound Out')), d.playing ? 'ok' : 'dim');
         } else if (on) {
             f += row(T('USB device'), esc(T('none plugged in')), 'dim');
         }
@@ -191,7 +192,7 @@
         if (s.override === 'other') { tips.push(['', T('Another tool saved its own list of LG features in configd.  USB Audio leaves it alone.')]); }
         if (s.lastApply && s.lastApply.time && !/^on/.test(s.lastApply.result) && on) { tips.push(['', T('The last start didn\'t finish turning it on.  It tries again at the next start.')]); }
         if (on && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
-        if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself.')]); }
+        if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself, soundbar included.')]); }
         if (s.state === 'off') { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
         $('findings').innerHTML = tips.map(function (t) { return '<li class="' + t[0] + '">' + esc(t[1]) + '</li>'; }).join('');
         $('status').className = 'card' + (tips.length + (f.match(/<tr>/g) || []).length > 7 ? ' compact' : '');
@@ -341,7 +342,7 @@
             message(T('Where to find it'),
                 p(esc(T('With USB sound on, LG\'s own menu has the USB device:'))) + menuPath() +
                 p(esc(T('LG\'s help text there: "Enjoy TV sound through USB headset and USB speaker.  It may not work properly depending on the connected device because of compatibility issues."'))) +
-                p(esc(T('Plugging a device in usually switches to it by itself, and unplugging goes back to what you had before.'))));
+                p(esc(T('Plugging a device in switches to it by itself.  Unplugging goes back to what you had before: LG sometimes picks plain TV Speaker there, so USB Audio puts back the output you had, soundbar included.'))));
         },
         works: function () {
             message(T('What works'),
@@ -360,7 +361,7 @@
                 row(T('Name'), esc(d.name)) + row(T('Card'), esc(d.card)) +
                 row(T('Channels'), esc(d.channels + ' (' + chName(d.channels) + ')')) +
                 row(T('Sample rates'), esc(String(d.rates).replace(/,\s*/g, ', ') + ' Hz')) +
-                row(T('Playing now'), d.playing ? esc(T('Yes')) : esc(T('No')), d.playing ? 'ok' : 'dim') + '</table>');
+                row(T('Sound to it'), d.playing ? esc(T('Yes')) : esc(T('No')), d.playing ? 'ok' : 'dim') + '</table>');
         },
         update: function () { showUpdate(); },
         help: function () {

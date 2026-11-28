@@ -33,6 +33,19 @@ if 'profile.list' not in c: c.append('profile.list')
 d.setdefault('profile',{})['list']=a
 open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/preferences/configd_factory_db.json"
         echo '{"returnValue":true}' ;;
+    # The watcher's subscription: the current value, then each line of
+    # $UA_ROOT/.sound-events as a change; FAKE_SUB_HOLD keeps it open
+    *getSystemSettings*soundOutput*subscribe*)
+        printf '{"subscribed":true,"settings":{"soundOutput":"%s"},"returnValue":true}\n' "$(cat "$UA_ROOT/.sound" 2>/dev/null || echo tv_speaker)"
+        if [ -f "$UA_ROOT/.sound-events" ]; then
+            while read -r _ev; do
+                echo "$_ev" > "$UA_ROOT/.sound"
+                [ "$_ev" = unplug ] && { cp "$UA_ROOT/.cards-none" "$UA_ROOT/proc/asound/cards"; continue; }
+                printf '{"subscribed":true,"settings":{"soundOutput":"%s"},"returnValue":true}\n' "$_ev"
+            done < "$UA_ROOT/.sound-events"
+        fi
+        [ -n "${FAKE_SUB_HOLD:-}" ] && sleep 30
+        exit 0 ;;
     *getSystemSettings*soundOutput*)
         printf '{"subscribed":false,"category":"sound","method":"getSystemSettings","settings":{"soundOutput":"%s"},"returnValue":true}\n' "$(cat "$UA_ROOT/.sound" 2>/dev/null || echo tv_speaker)" ;;
     *setSystemSettings*soundOutput*)

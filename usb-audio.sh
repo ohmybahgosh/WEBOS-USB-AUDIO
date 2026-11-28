@@ -46,6 +46,9 @@
 #                     a newer USB Audio from GitHub, checked against the
 #                     release key before the Homebrew Channel installs it
 #   apply             what the startup hook runs
+#   watch             runs in the background while it's on: after the USB
+#                     device is unplugged, puts back the output you had
+#                     before when LG picks plain TV Speaker instead
 #   version
 #
 #   on and off take --owner APP_ID (another app sharing the switch).
@@ -101,6 +104,9 @@ NYX="${UA_NYX:-nyx-cmd}"
 UNAME="${UA_UNAME:-uname}"
 # Seconds the startup hook waits for configd, at most
 WAIT="${UA_WAIT:-20}"
+# The unplug watcher: its PID, and how many times it reconnects at most
+WATCH_PID="$RUN/watch.pid"
+WATCH_TRIES="${UA_WATCH_TRIES:-5}"
 GONE_WAIT="${UA_GONE_WAIT:-5}"
 
 FLAG=usbSoundOutput
@@ -260,15 +266,17 @@ clean_override() {
     _c2=$(lines "$STOCK" | helper array) || { CLEAN=error; return 1; }
     rm -f "$DB.new"
     _cr=$(helper clean "$RUN/db.read" "$DB.new" "$_c1" "$_c2" 2>"$RUN/clean.err")
+    # The copy is only for comparing: compared below, then not kept
     case "$_cr" in
-        absent) CLEAN=absent; rm -f "$DB.new"; return 0 ;;
-        other) CLEAN=other; rm -f "$DB.new"; return 0 ;;
+        absent) CLEAN=absent; rm -f "$DB.new" "$RUN/db.read"; return 0 ;;
+        other) CLEAN=other; rm -f "$DB.new" "$RUN/db.read"; return 0 ;;
         cleaned) ;;
-        *) CLEAN=error; rm -f "$DB.new"; return 1 ;;
+        *) CLEAN=error; rm -f "$DB.new" "$RUN/db.read"; return 1 ;;
     esac
     # configd rewrites the file whenever any app saves a setting: if it
     # changed while we looked, leave it, and the next start tries again
-    if ! cmp -s "$DB" "$RUN/db.read"; then CLEAN=busy; rm -f "$DB.new"; return 1; fi
+    if ! cmp -s "$DB" "$RUN/db.read"; then CLEAN=busy; rm -f "$DB.new" "$RUN/db.read"; return 1; fi
+    rm -f "$RUN/db.read"
     chmod "$(stat -c %a "$DB" 2>/dev/null || echo 644)" "$DB.new" 2>/dev/null
     backup_db clean || { CLEAN=error; rm -f "$DB.new"; return 1; }
     mv -f "$DB.new" "$DB" || { CLEAN=error; rm -f "$DB.new"; return 1; }
@@ -474,6 +482,101 @@ refresh_copy() {
     return 0
 }
 
+# ------------------------------------------------------------- the unplug watcher
+#
+# Unplugging the USB device makes LG switch Sound Out back by itself, but
+# not always to the output you had: on the C2 it picked plain TV Speaker
+# where TV Speaker + HDMI(ARC) had been, so a soundbar went quiet.  While USB
+# sound is on, a watcher follows LG's Sound Out setting (a luna subscription,
+# so nothing is polled) and:
+#   - after a switch away from USB with the USB device gone, puts back the
+#     output you had before, if LG picked a different one
+#   - after any other switch to a non-USB output (you changed it), remembers
+#     that as the one to go back to
+# It never switches to the USB device: LG does that when one is plugged in,
+# and "use" when asked.
+
+# sound_event OLD NEW: one Sound Out change
+sound_event() {
+    _so=$1 _sn=$2
+    [ -n "$_sn" ] && [ "$_so" != "$_sn" ] || return 0
+    # Turned off since (the folder is gone): nothing to remember
+    [ -n "$(owners)" ] || return 0
+    is_usb "$_sn" && return 0
+    if is_usb "$_so"; then
+        # Away from USB: unplugged, or chosen by hand with it still plugged in.
+        # The device leaves /proc/asound about when LG switches.
+        _sw=0
+        while device && [ "$_sw" -lt "${UA_UNPLUG_WAIT:-3}" ]; do sleep 1; _sw=$((_sw + 1)); done
+        if device; then write_file "$PREV" "$_sn"; return 0; fi
+        _sp=$(cat "$PREV" 2>/dev/null)
+        if [ -n "$_sp" ] && ! is_usb "$_sp" && [ "$_sp" != "$_sn" ] && [ "$(sound_get)" = "$_sn" ]; then
+            if sound_set "$_sp"; then log_change sound-restored "$_sn -> $_sp"
+            else log_change sound-restore-failed "$_sn -> $_sp"; fi
+        fi
+        return 0
+    fi
+    write_file "$PREV" "$_sn"
+}
+
+watch_pid() {
+    _wp=$(cat "$WATCH_PID" 2>/dev/null)
+    case "$_wp" in ''|*[!0-9]*) return 1 ;; esac
+    kill -0 "$_wp" 2>/dev/null || return 1
+    case "$(cut -d ' ' -f 3 "/proc/$_wp/stat" 2>/dev/null)" in Z) return 1 ;; esac
+    say "$_wp"
+}
+watch_start() {
+    [ -n "${UA_NOWATCH:-}" ] && return 0
+    watch_pid >/dev/null && return 0
+    secure_run
+    _ws="$DATA/usb-audio.sh"
+    [ -f "$_ws" ] || _ws=$SELF
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$_ws" watch < /dev/null > "$RUN/watch.log" 2>&1 &
+    else
+        sh "$_ws" watch < /dev/null > "$RUN/watch.log" 2>&1 &
+    fi
+    return 0
+}
+watch_stop() {
+    _wp=$(watch_pid) || { rm -f "$WATCH_PID"; return 0; }
+    _wl=$(cat "$RUN/watch.lpid" 2>/dev/null)
+    rm -f "$WATCH_PID"
+    case "$_wl" in ''|*[!0-9]*) ;; *) kill "$_wl" 2>/dev/null ;; esac
+    kill "$_wp" 2>/dev/null
+    return 0
+}
+
+cmd_watch() {
+    secure_run
+    watch_pid >/dev/null && return 0
+    echo $$ > "$WATCH_PID"
+    _wt=0 _wl=''
+    while [ -n "$(owners)" ] && [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] && [ "$_wt" -lt "$WATCH_TRIES" ]; do
+        _wt=$((_wt + 1))
+        rm -f "$RUN/watch.fifo"
+        mkfifo "$RUN/watch.fifo" || break
+        "$LUNA" -i "$SET/getSystemSettings" '{"category":"sound","keys":["soundOutput"],"subscribe":true}' < /dev/null > "$RUN/watch.fifo" 2>/dev/null &
+        echo $! > "$RUN/watch.lpid"
+        _wst=$(now)
+        while read -r _wline; do
+            _wn=$(printf '%s' "$_wline" | sed -n 's/.*"soundOutput"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
+            [ -n "$_wn" ] || continue
+            # The first answer is where it is now, not a change
+            [ -n "$_wl" ] && sound_event "$_wl" "$_wn"
+            _wl=$_wn
+        done < "$RUN/watch.fifo"
+        # Followed for a while before it dropped: start the count again
+        [ $(($(now) - _wst)) -ge 600 ] && _wt=0
+        rm -f "$RUN/watch.fifo" "$RUN/watch.lpid"
+        [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] || break
+        sleep "${UA_WATCH_RETRY:-5}"
+    done
+    [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] && rm -f "$WATCH_PID"
+    return 0
+}
+
 # ------------------------------------------------------------- commands
 
 cmd_check() {
@@ -529,6 +632,7 @@ cmd_on() {
         other) say "Note: another tool saved its own profile.list in configd, so that was left alone." ;;
         *) say "Note: configd's saved copy couldn't be cleaned ($CLEAN).  It stays on after a restart anyway, and the next start tries again." ;;
     esac
+    watch_start
     say "USB sound is on.  Plug in a USB headset, speaker or DAC, or pick it in Settings > Sound > Sound Out > Use Wired Speaker > USB Device."
 }
 
@@ -549,13 +653,14 @@ ssh"; fi
         say "Still on, for: $(printf '%s' "$_left" | tr '\n' ' ')"
         return 0
     fi
-    undo || exit 1
+    if ! undo; then watch_start; exit 1; fi
     say "USB sound is off, and the TV is as LG ships it."
 }
 
 # undo: sound back first, then the name out of the list, the saved copy
 # cleaned, the hook and the state folder removed
 undo() {
+    watch_stop
     _cur=$(sound_get)
     if is_usb "$_cur"; then
         _to=$(cat "$PREV" 2>/dev/null)
@@ -624,6 +729,7 @@ cmd_apply() {
     write_file "$ADDED" 1
     clean_override
     note_prev
+    watch_start
     last "on (saved copy: $CLEAN)"
 }
 
@@ -788,10 +894,10 @@ status_json() {
     _lr=$(cat "$LAST" 2>/dev/null)
     printf '{"version":%s,"state":%s,"supported":%s,"fails":%s,' \
         "$(js "$VERSION")" "$(js "$STATE")" "$(jb "$( [ -z "$FAILS" ] && echo 1)")" "$(jl "$FAILS")"
-    printf '"flagLive":%s,"flagStock":%s,"owners":%s,"added":%s,"hook":%s,"override":%s,"kernel":%s,' \
+    printf '"flagLive":%s,"flagStock":%s,"owners":%s,"added":%s,"hook":%s,"override":%s,"kernel":%s,"watching":%s,' \
         "$(jb "$( has_line "$LIVE" "$FLAG" && echo 1)")" "$(jb "$( has_line "$STOCK" "$FLAG" && echo 1)")" \
         "$(jl "$(owners)")" "$(jb "$( [ -f "$ADDED" ] && echo 1)")" "$(jb "$( [ -f "$HOOK" ] && echo 1)")" \
-        "$(js "$OVR")" "$(js "$KERNEL")"
+        "$(js "$OVR")" "$(js "$KERNEL")" "$(jb "$(watch_pid)")"
     printf '"soundOutput":%s,"usbOutput":%s,"prevOutput":%s,' \
         "$(js "$SOUND")" "$(jb "$(is_usb "$SOUND" && echo 1)")" "$(js "$(cat "$PREV" 2>/dev/null)")"
     printf '"device":{"present":%s,"card":%s,"name":%s,"channels":%s,"rates":%s,"playing":%s},' \
@@ -864,6 +970,8 @@ case "${1:-status}" in
     test) cmd_test "${2:-}" ;;
     report) report ;;
     apply) cmd_apply ;;
+    watch) cmd_watch ;;
+    sound-event) sound_event "${2:-}" "${3:-}" ;;
     update-check) update_check "${2:-}" ;;
     update-install) update_install ;;
     update-run) update_run ;;
