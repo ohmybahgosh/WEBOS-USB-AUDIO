@@ -26,7 +26,8 @@ setup() {
     export UA_ROOT="$T/root" UA_FAKE_ROOT=1 UA_WAIT=0 UA_GONE_WAIT=0
     export UA_LUNA="$HERE/fakebin/luna-send" UA_MODPROBE="$HERE/fakebin/modprobe" UA_PAPLAY="$HERE/fakebin/paplay"
     export UA_UNAME="$HERE/fakebin/uname" UA_NYX="$HERE/fakebin/nyx-cmd" UA_NODE="$NODE0"
-    unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL
+    unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
+    unset UA_RELEASE_BASE UA_API_BASE UA_RELEASE_PUBKEY
     mkdir -p "$UA_ROOT/usr/sbin" "$UA_ROOT/etc/palm/audiod" "$UA_ROOT/var/preferences" "$UA_ROOT/var/run/nyx" \
         "$UA_ROOT/var/lib/webosbrew/init.d" "$UA_ROOT/proc/asound" "$UA_ROOT/sys/module/snd_usb_audio" "$UA_ROOT/tmp" \
         "$UA_ROOT$APPD/org.webosbrew.hbchannel"
@@ -41,7 +42,31 @@ setup() {
     printf '{"webos_release":"10.3.1","webos_manufacturing_version":"33.31.68"}\n' > "$UA_ROOT/var/run/nyx/os_info.json"
     : > "$UA_ROOT/.luna.log"
 }
-teardown() { rm -rf "$T"; }
+teardown() {
+    [ -n "${REL_PID:-}" ] && kill "$REL_PID" 2>/dev/null
+    REL_PID=''
+    rm -rf "$T"
+}
+# A pretend GitHub with release VERSION, signed by a key made for this run
+release() {
+    node "$HERE/fakebin/fake-release.js" "$1" "$T/rel.ready" &
+    REL_PID=$!
+    _w=0
+    while [ ! -s "$T/rel.ready" ] && [ $_w -lt 50 ]; do sleep 0.1; _w=$((_w + 1)); done
+    _port=$(cut -d ' ' -f 1 "$T/rel.ready")
+    export UA_RELEASE_BASE="http://127.0.0.1:$_port/rel" UA_API_BASE="http://127.0.0.1:$_port/api"
+    UA_RELEASE_PUBKEY=$(cut -d ' ' -f 2 "$T/rel.ready")
+    export UA_RELEASE_PUBKEY
+}
+upd_state() { cat "$UA_ROOT/tmp/usb-audio/self-update/state.json" 2>/dev/null; }
+# The detached install, done or failed, within about 10 seconds
+wait_install() {
+    _w=0
+    while [ $_w -lt 100 ]; do
+        case "$(upd_state)" in *'"done"'*|*'"failed"'*) return 0 ;; esac
+        sleep 0.1; _w=$((_w + 1))
+    done
+}
 
 # The app installed, its copy of the script run from its folder
 app_install() {
@@ -545,12 +570,109 @@ test_helper() {
     check "file in key" sh -c "printf '{\"returnValue\":true,\"configs\":[{\"/etc/configd/layers/base.profile.json\":{\"data\":{\"list\":[]}}},{\"/etc/configd/layers/product/default/o22.profile.json\":{\"data\":{\"list\":[\"a\",\"b\"]}}}]}' | '$_n' '$ROOT/ua.js' stock | tr '\n' , | grep -qx 'found,a,b,'"
 }
 
+
+test_update_newer() {
+    release 9.9.9
+    run update-check
+    check "exit 0" is "$RC" 0
+    check "newer" has '"newer":true'
+    check "latest" has '"latest":"9.9.9"'
+    check "notes" has 'Something new'
+    check "this app's url" has "org.ohmybahgosh.usbaudio_9.9.9_all.ipk"
+}
+test_update_same() {
+    release 1.0.0
+    run update-check
+    check "not newer" has '"newer":false'
+    run update-install
+    check "refused" is "$RC" 1
+    check "says nothing newer" has nothing-newer
+}
+test_update_lang() {
+    release 9.9.9
+    run update-check es
+    check "spanish notes" has 'Algo nuevo'
+    kill "$REL_PID" 2>/dev/null; rm -f "$T/rel.ready"
+    export FAKE_CL_SIG=tampered
+    release 9.9.9
+    run update-check es
+    check "tampered notes dropped" lacks 'notesLang'
+    check "still offered" has '"newer":true'
+}
+test_update_bad_signature() {
+    for _h in none other-key tampered; do
+        export FAKE_SIG=$_h
+        release 9.9.9
+        run update-check
+        check "$_h refused" has bad-signature
+        kill "$REL_PID" 2>/dev/null; rm -f "$T/rel.ready"
+    done
+    run update-install
+    check "install refused" is "$RC" 1
+}
+test_update_wrong_url() {
+    export FAKE_IPK_URL='http://127.0.0.1:1/evil.ipk'
+    release 9.9.9
+    run update-check
+    check "refused" has unexpected-url
+    unset FAKE_IPK_URL
+    kill "$REL_PID" 2>/dev/null; rm -f "$T/rel.ready"
+    # An older release's IPK dressed up as the newest
+    export FAKE_IPK_V=1.0.0
+    release 9.9.9
+    run update-check
+    check "older ipk refused" has unexpected-url
+}
+test_update_install() {
+    app_install
+    run_app on
+    release 9.9.9
+    run update-check
+    run update-install
+    check "started" has '"starting"'
+    wait_install
+    check "done" eval "upd_state | grep -q '\"done\"'"
+    check "installed through the Homebrew Channel" called "hbchannel.service/install"
+    check "signed sha256" called "abababab"
+    # It opens the app again 2 seconds after it's done
+    _w=0; while ! called '"updated":"9.9.9"' && [ $_w -lt 50 ]; do sleep 0.1; _w=$((_w + 1)); done
+    check "app opened again" called '"updated":"9.9.9"'
+    check "no uninstall marker left" test ! -e "$(DATA)/updating.org.ohmybahgosh.usbaudio"
+    check "logged" grep -q 'app-updated 9.9.9' "$(DATA)/log"
+    check "flag untouched" live_is_ours
+}
+test_update_install_fails() {
+    release 9.9.9
+    run update-check
+    export FAKE_INSTALL_FAIL=1
+    run update-install
+    wait_install
+    check "failed" eval "upd_state | grep -q '\"failed\"'"
+    check "reason" eval "upd_state | grep -q 'Invalid file checksum'"
+    check "not opened again" not_called '"updated"'
+}
+test_update_check_edited() {
+    # A check answer changed by hand afterwards isn't installed
+    release 9.9.9
+    run update-check
+    sed -i 's#"ipkUrl":"[^"]*"#"ipkUrl":"https://example.com/x.ipk"#' "$UA_ROOT/tmp/usb-audio/self-update/check.json"
+    run update-install
+    check "refused" has bad-check
+    check "nothing installed" not_called "hbchannel.service/install"
+}
+test_changes() {
+    run changes 1.0.0
+    check "section" has "Turns on LG's hidden USB sound output"
+    check "no other heading" lacks "## ["
+}
+
 for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
     off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
     restart_apply restart_without_hook apply_no_settings apply_configd_late apply_firmware_changed \
     uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy \
-    use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper; do
+    use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
+    update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes; do
     t "$c" "test_$c"
 done
 

@@ -1,0 +1,14 @@
+# Registro de cambios
+
+Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
+
+## [1.0.0] - sin publicar
+
+### Added
+
+- **Activa la salida de sonido USB oculta de LG.**  Auriculares USB, altavoces USB y DAC USB reproducen el sonido del televisor, desde el propio menú de LG Ajustes > Sonido > Salida de sonido > Usar altavoz con cable > Dispositivo USB, con el cambio automático, los botones de volumen y la sincronización de labios de LG.
+- **No instala ni reemplaza nada.**  Añade un nombre a la lista de funciones de LG con el propio servicio de ajustes de LG, en cada inicio, y no deja ninguna copia guardada, así que un inicio sin la app es un televisor de fábrica.
+- **Primero devuelve el sonido.**  Al desactivarlo, el sonido vuelve a la salida que tenías antes, para que nada se quede en silencio.
+- **Sonido de prueba.**  Un tono de 3 segundos, en ambos lados, solo izquierdo o solo derecho.
+- **Convive con TiviBro**, que puede activar el mismo interruptor: ninguno lo desactiva mientras el otro todavía lo usa.
+- **Se actualiza sola** desde versiones firmadas, con las novedades antes y después.

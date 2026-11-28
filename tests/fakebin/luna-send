@@ -39,6 +39,10 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
         [ -n "${FAKE_SOUND_FAIL:-}" ] && { echo '{"returnValue":false,"errorText":"busy"}'; exit 0; }
         printf '%s' "$4" | sed -n 's/.*"soundOutput":"\([^"]*\)".*/\1/p' > "$UA_ROOT/.sound"
         echo '{"returnValue":true}' ;;
+    # The Homebrew Channel installing an update; FAKE_INSTALL_FAIL: a bad download
+    *hbchannel.service/install*)
+        if [ -n "${FAKE_INSTALL_FAIL:-}" ]; then echo '{"returnValue":false,"errorText":"Invalid file checksum"}'
+        else echo '{"returnValue":true,"statusText":"Installing"}'; echo '{"returnValue":true,"finished":true}'; fi ;;
     *getSystemInfo*)
         echo '{"modelName":"OLED65C2PUA","sdkVersion":"10.3.1","returnValue":true}' ;;
     *) echo '{"returnValue":true}' ;;

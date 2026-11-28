@@ -219,6 +219,7 @@
                 (s.usbOutput ? T('the sound already goes to {name}', { name: d.name }) : T('switch Sound Out to {name}', { name: d.name })));
         $('test-hint').textContent = T('a 3 second tone through {out}', { out: outName(s.soundOutput) });
         fitRows();
+        if (upd) { updateHint(); }
     }
 
     function noRoot(err) {
@@ -361,9 +362,7 @@
                 row(T('Sample rates'), esc(String(d.rates).replace(/,\s*/g, ', ') + ' Hz')) +
                 row(T('Playing now'), d.playing ? esc(T('Yes')) : esc(T('No')), d.playing ? 'ok' : 'dim') + '</table>');
         },
-        update: function () {
-            message(T('Updates'), p(esc(T('USB Audio {v} is the newest version.', { v: (state && state.version) || '' }))));
-        },
+        update: function () { showUpdate(); },
         help: function () {
             busy = true;
             working(T('Making a report'));
@@ -385,6 +384,146 @@
         }
     };
 
+    // A row's line under its title, with an optional colored tag before it
+    function hint(id, text, tag, cls) {
+        $(id + '-hint').innerHTML = (tag ? '<span class="tag ' + (cls || 'gray') + '">' + esc(tag) + '</span>' : '') + esc(text);
+    }
+
+    // ------------------------------------------------------------------ updates
+    // The same as FW Block's and LG-USB-2-ETH0's: a newer signed release gets
+    // its own row at the top of the More tab, the tab gets a dot, and the
+    // first time it's found the app opens on it, unless the remote has been
+    // used since.  Its notes show before installing, and What's new after.
+
+    var upd = null;
+    // A network that isn't up yet (the TV just turned on) or a slow first
+    // answer: tried again quietly, a few times, before any error is shown
+    var RETRY_AFTER = [4000, 10000, 25000];
+    function networkish(e) { return !e || e === 'no-answer' || /^(http-5|E[A-Z]|network|socket)/.test(e); }
+    function checkUpdate(cb, attempt) {
+        attempt = attempt || 0;
+        var lang = (I18N && I18N.lang) || 'en';
+        runScript('update-check' + (lang === 'en' ? '' : ' ' + lang), function (ok, out) {
+            var r = parse(out) || { error: 'no-answer' };
+            if (r.error && networkish(r.error) && attempt < RETRY_AFTER.length) {
+                setTimeout(function () { checkUpdate(cb, attempt + 1); }, RETRY_AFTER[attempt]);
+                return;
+            }
+            upd = r;
+            updateHint();
+            if (cb) { cb(); }
+        });
+    }
+    var navigated = false, updateShown = false;
+    function updateRow() {
+        var on = !!(upd && upd.newer && !upd.error);
+        $('upd-row').style.display = on ? '' : 'none';
+        $('updates-row').style.display = on ? 'none' : '';
+        if (on) {
+            $('upd-title').textContent = T('Update to v{v}', { v: upd.latest });
+            $('upd-sub').textContent = T('you have v{v}.  A signed release.', { v: (state && state.version) || upd.current || '' });
+            if (!navigated && !updateShown && !overlayMode && !busy) { tab = 'more'; current = 0; onTabs = false; }
+            updateShown = true;
+        }
+        fitRows();
+        if (!overlayMode) { focusCurrent(); }
+    }
+    function updateHint() {
+        updateRow();
+        var v = (state && state.version) || (upd && upd.current) || '';
+        if (!upd) { hint('update', T('v{v}, checking for a newer one…', { v: v })); return; }
+        if (upd.error) { hint('update', T('v{v}.  Couldn\'t check for a newer one: {e}', { v: v, e: updErr(upd.error) })); return; }
+        if (upd.newer) { hint('update', T('v{v} is out, with what\'s new', { v: upd.latest }), T('Update'), 'amber'); return; }
+        hint('update', T('v{v}, the latest', { v: v }), T('Up to date'), 'green');
+    }
+    // An update error code in plain words
+    function updErr(e) {
+        return {
+            'no-node': T('this TV has no Node.js to check with'),
+            'bad-signature': T('the release isn\'t signed with the project\'s key, so it wasn\'t trusted'),
+            'unexpected-url': T('the release points somewhere it shouldn\'t, so it wasn\'t trusted'),
+            'bad-manifest': T('the release\'s details couldn\'t be read'),
+            'nothing-newer': T('there\'s nothing newer'),
+            'bad-check': T('the last check didn\'t look right, so check again'),
+            'no-answer': T('no answer from GitHub')
+        }[e] || (/^(http-|E[A-Z]|network|too-big|insecure)/.test(e || '') ? T('no answer from GitHub') + ' (' + e + ')' : (e || '?'));
+    }
+    // Changelog markdown, lightly: ### headings (translated), - items with a
+    // **bold** summary, `code`, [links](...) as plain text, > notes
+    function mdHtml(md) {
+        var heads = { Added: T('Added'), Changed: T('Changed'), Fixed: T('Fixed'), Removed: T('Removed'), Security: T('Security') };
+        function inline(t) {
+            return esc(t).replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/`([^`]+)`/g, '<code>$1</code>');
+        }
+        var html = '', list = false;
+        String(md || '').replace(/\r/g, '').split('\n').forEach(function (line) {
+            var h = /^###\s+(.+)/.exec(line), it = /^- (.+)/.exec(line), sub = /^\s+- (.+)/.exec(line);
+            if (!h && !it && !sub && list && !/^\s+\S/.test(line)) { html += '</ul>'; list = false; }
+            if (h) { html += '<h4>' + esc(heads[h[1].trim()] || h[1].trim()) + '</h4>'; }
+            else if (it) { if (!list) { html += '<ul>'; list = true; } html += '<li>' + inline(it[1]) + '</li>'; }
+            else if (sub) { html += '<li class="sub">' + inline(sub[1]) + '</li>'; }
+            else if (/^>\s?/.test(line)) { html += '<p class="note">' + inline(line.replace(/^>\s?/, '')) + '</p>'; }
+            else if (/\S/.test(line)) { html += '<p>' + inline(line) + '</p>'; }
+        });
+        if (list) { html += '</ul>'; }
+        return html;
+    }
+    // TRANSLATED: the notes are in the app's language; otherwise they're labeled English
+    function notesHtml(text, translated) {
+        return (translated ? '' : '<p class="dim">' + esc(T('What\'s new, from the release notes (in English):')) + '</p>') + '<div class="notes">' + mdHtml(text) + '</div>';
+    }
+    function showUpdate() {
+        if (!upd || upd.error) {
+            message(T('Updates'), p(esc(T('Couldn\'t check GitHub for a newer USB Audio: {e}.  Check the TV is online and try again.', { e: updErr(upd && upd.error) }))));
+            return;
+        }
+        if (!upd.newer) {
+            message(T('Updates'), p(esc(T('USB Audio v{v} is the latest.', { v: upd.current }))) + p(esc(T('Releases are signed, and the app checks the signature before it installs one.'))));
+            return;
+        }
+        confirm(T('Update to v{v}?', { v: upd.latest }),
+            (upd.notesLang ? notesHtml(upd.notesLang, true) : (upd.notes ? notesHtml(upd.notes) : '')) +
+            p(esc(T('The Homebrew Channel downloads and installs it, after checking it\'s the signed release.  The app closes and opens again.  USB sound stays as it is the whole time.'))),
+            function () {
+                busy = true;
+                working(T('Updating to v{v}', { v: upd.latest }));
+                runScript('update-install', function (ok, out) {
+                    var r = parse(out) || {};
+                    if (r.error) { busy = false; message(T('Updates'), p(esc(T('The update didn\'t start: {e}', { e: updErr(r.error) })))); return; }
+                    var tries = 0;
+                    var poll = setInterval(function () {
+                        runScript('update-status', function (ok2, out2) {
+                            var st = parse(out2) || {};
+                            tries++;
+                            if (st.state === 'failed' || tries > 200) {
+                                clearInterval(poll);
+                                busy = false;
+                                message(T('Updates'), p(esc(T('The update failed: {e}.  Nothing changed: USB Audio v{v} is still installed.', { e: st.error || '?', v: upd.current }))));
+                            }
+                        });
+                    }, 3000);
+                });
+            });
+    }
+    // Opened again after an update: what's new
+    function launchParams() {
+        if (window.UA_DEMO_LAUNCH) { return window.UA_DEMO_LAUNCH; }
+        try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
+    }
+    // What's new in this version, in the app's language when it's translated
+    // (whatsnew.js, made at build time from the changelogs)
+    function showUpdated(v) {
+        var wn = window.UA_WHATSNEW, lang = (I18N && I18N.lang) || 'en';
+        if (wn && wn.version === v) {
+            var t = (lang !== 'en' && wn.i18n && wn.i18n[lang]) || '';
+            message(T('Updated to v{v}', { v: v }), notesHtml(t || wn.md, lang === 'en' || !!t));
+            return;
+        }
+        runScript('changes ' + shq(v), function (ok, out) {
+            message(T('Updated to v{v}', { v: v }), out ? notesHtml(out, lang === 'en') : '');
+        });
+    }
+
     // ------------------------------------------------------------------ tabs
 
     function tabRows(t) {
@@ -395,7 +534,9 @@
     function fitRows() {
         Array.prototype.slice.call(document.querySelectorAll('.tab')).forEach(function (el) {
             var t = el.getAttribute('data-tab');
-            el.className = 'tab' + (t === tab ? ' on' : '');
+            // A dot on a tab, not open, with an app update waiting in it
+            var news = t !== tab && tabRows(t).some(function (b) { return / btn-update/.test(b.className); });
+            el.className = 'tab' + (t === tab ? ' on' : '') + (news ? ' news' : '');
         });
         Array.prototype.slice.call(document.querySelectorAll('.btn')).forEach(function (b) {
             b.className = b.className.replace(/ ?off-tab/g, '') + (b.getAttribute('data-tab') === tab ? '' : ' off-tab');
@@ -432,6 +573,7 @@
 
     document.addEventListener('keydown', function (e) {
         var k = e.keyCode;
+        navigated = true;
         if (overlayMode) {
             e.preventDefault();
             if (overlayMode === 'busy') { return; }
@@ -461,11 +603,11 @@
 
     // Magic Remote pointer: hovering moves the focus, clicking acts
     Array.prototype.slice.call(document.querySelectorAll('.btn')).forEach(function (btn) {
-        btn.addEventListener('mouseover', function () { if (!overlayMode) { onTabs = false; current = buttons().indexOf(btn); focusCurrent(); } });
+        btn.addEventListener('mouseover', function () { if (!overlayMode) { navigated = true; onTabs = false; current = buttons().indexOf(btn); focusCurrent(); } });
         btn.addEventListener('click', function () { current = buttons().indexOf(btn); press(btn); });
     });
     Array.prototype.slice.call(document.querySelectorAll('.tab')).forEach(function (el) {
-        el.addEventListener('click', function () { if (!overlayMode) { onTabs = true; openTab(el.getAttribute('data-tab')); } });
+        el.addEventListener('click', function () { if (!overlayMode) { navigated = true; onTabs = true; openTab(el.getAttribute('data-tab')); } });
     });
     $('overlay').addEventListener('click', function () {
         if (overlayMode === 'confirm' && onConfirm) { var fn = onConfirm; onConfirm = null; fn(); }
@@ -486,5 +628,11 @@
     window.addEventListener('resize', fitScreen);
     fitRows();
     focusCurrent();
-    refresh();
+    refresh(function () {
+        updateHint();
+        var lp = launchParams();
+        if (lp.updated && /^[0-9.]+$/.test(lp.updated)) { showUpdated(lp.updated); }
+        // A newer USB Audio?  Asked once each time the app opens
+        if (!window.UA_DEMO_NO_UPDATE) { checkUpdate(); }
+    });
 }());

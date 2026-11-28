@@ -1,0 +1,14 @@
+# Changelog
+
+Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
+
+## [1.0.0] - unreleased
+
+### Added
+
+- **Turns on LG's hidden USB sound output.**  USB headsets, USB speakers and USB DACs play the TV's sound, from LG's own Settings > Sound > Sound Out > Use Wired Speaker > USB Device, with LG's automatic switching, volume buttons and lip sync.
+- **Nothing installed or replaced.**  It adds one name to LG's list of features through LG's own settings service, at every start, and leaves no saved copy behind, so a start without it is a stock TV.
+- **Puts the sound back first.**  Turning it off moves the sound to the output you had before, so nothing goes quiet.
+- **Test sound.**  A 3 second tone, both sides, left only or right only.
+- **Works alongside TiviBro**, which can turn on the same switch: neither turns it off while the other still uses it.
+- **Updates itself** from signed releases, with what's new before and after.

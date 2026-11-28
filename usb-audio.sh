@@ -42,6 +42,9 @@
 #   use               switch the sound to the plugged-in USB device now
 #   test [left|right] a 3 second tone through the current sound output
 #   report            a short report for asking for help
+#   update-check [LANG] | update-install | update-status | changes [VERSION]
+#                     a newer USB Audio from GitHub, checked against the
+#                     release key before the Homebrew Channel installs it
 #   apply             what the startup hook runs
 #   version
 #
@@ -79,6 +82,9 @@ KEEP_BACKUPS="${UA_KEEP_BACKUPS:-3}"
 HOOK="$R/var/lib/webosbrew/init.d/50-usb-audio"
 # Per-start files, in RAM, in a folder only root can write
 RUN="$R/tmp/usb-audio"
+# Updating this app: the last check, the install's state and log
+UPD="$RUN/self-update"
+RELEASES="${UA_RELEASE_BASE:-https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases}"
 
 # configd's saved user overrides
 DB="$R/var/preferences/configd_factory_db.json"
@@ -628,6 +634,121 @@ cmd_test() {
     say "Played a 3 second tone ($_side) through $(sound_get)."
 }
 
+# ------------------------------------------------------------- updating this app
+#
+# update-check asks GitHub for the latest release (update.js), which only
+# accepts a Homebrew Channel manifest signed with the project's release key
+# (or its backup key).  update-install hands that release's IPK and SHA-256
+# to the Homebrew Channel, which downloads, checks and installs it (closing
+# the app), then opens the app again with {"updated": VERSION}.  It runs
+# from a copy in /tmp, detached, since the install replaces this script.
+# USB Audio makes no other network request, and none at all unless asked.
+# Ported from WEBOS-FW-BLOCK.
+
+upd_state() {
+    mkdir -p "$UPD"
+    printf '{"state":%s,"version":%s,"error":%s}\n' "$(js "$1")" "$(js "${2:-}")" "$(js "${3:-}")" > "$UPD/state.json.tmp"
+    mv "$UPD/state.json.tmp" "$UPD/state.json"
+}
+upd_get() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$UPD/check.json" 2>/dev/null | awk 'NR == 1'; }
+
+update_check() {
+    _n=$(find_node)
+    [ -n "$_n" ] || die '{"error":"no-node"}'
+    secure_run
+    mkdir -p "$UPD"
+    # The app's language, for the new version's notes in it
+    case "${1:-}" in es|ru) _ul=$1 ;; *) _ul='' ;; esac
+    "$_n" "$HERE/update.js" check "$VERSION" "$_ul" > "$UPD/check.json.tmp" 2>/dev/null
+    if grep -q '"latest"' "$UPD/check.json.tmp" 2>/dev/null; then
+        mv "$UPD/check.json.tmp" "$UPD/check.json"
+        cat "$UPD/check.json"
+    else
+        _e=$(cat "$UPD/check.json.tmp" 2>/dev/null)
+        rm -f "$UPD/check.json.tmp"
+        say "${_e:-{\"error\":\"no-answer\"\}}"
+        return 1
+    fi
+}
+
+# The last check's answer is what goes to the Homebrew Channel: an address
+# with no quotes or spaces, a SHA-256 and a version number, nothing else
+upd_valid() {
+    _vu=$(upd_get ipkUrl); _vh=$(upd_get sha256); _vv=$(upd_get latest)
+    case "$_vu" in https://*|http://127.0.0.1:*) ;; *) return 1 ;; esac
+    case "$_vu" in *[!A-Za-z0-9:/._-]*) return 1 ;; esac
+    printf '%s' "$_vh" | grep -Eq '^[0-9a-f]{64}$' || return 1
+    printf '%s' "$_vv" | grep -Eq '^[0-9]+(\.[0-9]+)+$' || return 1
+    # Exactly this app's own IPK for that version, from its own releases
+    # (update.js checks this too; checked again here, as it's what installs)
+    [ "$_vu" = "$RELEASES/download/v$_vv/${APP_ID}_${_vv}_all.ipk" ]
+}
+
+update_install() {
+    grep -q '"newer":true' "$UPD/check.json" 2>/dev/null || die '{"error":"nothing-newer"}'
+    upd_valid || die '{"error":"bad-check"}'
+    cp "$SELF" "$UPD/run.sh"
+    upd_state starting "$(upd_get latest)"
+    if command -v setsid >/dev/null 2>&1; then
+        setsid sh "$UPD/run.sh" update-run < /dev/null > "$UPD/log" 2>&1 &
+    else
+        sh "$UPD/run.sh" update-run < /dev/null > "$UPD/log" 2>&1 &
+    fi
+    cat "$UPD/state.json"
+}
+
+update_run() {
+    upd_valid || { upd_state failed '' bad-check; return 1; }
+    _u=$(upd_get ipkUrl); _h=$(upd_get sha256); _v=$(upd_get latest)
+    upd_state installing "$_v"
+    # So the next start doesn't take the replaced folder for an uninstall
+    [ -d "$DATA" ] && now > "$DATA/updating.$APP_ID"
+    # The Homebrew Channel downloads it, checks the SHA-256 and installs it,
+    # telling us as it goes.  It ends with "finished" or an error, but keeps
+    # the subscription open, so watch its output and stop it then.
+    rm -f "$UPD/result"
+    "$LUNA" -i -w 600000 luna://org.webosbrew.hbchannel.service/install "{\"ipkUrl\":\"$_u\",\"ipkHash\":\"$_h\",\"subscribe\":true}" < /dev/null > "$UPD/install.log" 2>&1 &
+    _lp=$!
+    _i=0
+    while [ $_i -lt 600 ]; do
+        if grep -q '"finished" *: *true' "$UPD/install.log" 2>/dev/null; then echo ok > "$UPD/result"; break; fi
+        if grep -q '"returnValue" *: *false' "$UPD/install.log" 2>/dev/null; then grep '"returnValue" *: *false' "$UPD/install.log" | awk 'NR == 1' > "$UPD/result"; break; fi
+        if ! kill -0 "$_lp" 2>/dev/null; then
+            sleep 1
+            grep -q '"finished" *: *true' "$UPD/install.log" && echo ok > "$UPD/result"
+            break
+        fi
+        sleep 1
+        _i=$((_i + 1))
+    done
+    kill "$_lp" 2>/dev/null
+    rm -f "$DATA/updating.$APP_ID"
+    if [ "$(cat "$UPD/result" 2>/dev/null)" != ok ]; then
+        upd_state failed "$_v" "$(sed -n 's/.*"errorText" *: *"\([^"]*\)".*/\1/p' "$UPD/result" 2>/dev/null | awk 'NR == 1')"
+        return 1
+    fi
+    upd_state 'done' "$_v"
+    [ -d "$DATA" ] && log_change app-updated "$_v"
+    rm -f "$UPD/check.json"
+    # The copy the startup hook runs gets the new script now
+    refresh_copy
+    sleep 2
+    # Open the app again, to show what's new
+    luna -n 1 luna://com.webos.applicationManager/launch "{\"id\":\"$APP_ID\",\"params\":{\"updated\":\"$_v\"}}" > /dev/null 2>&1
+    return 0
+}
+
+update_status() { if [ -f "$UPD/state.json" ]; then cat "$UPD/state.json"; else say '{"state":"none"}'; fi; }
+
+# What changed in VERSION (this one by default), from the bundled changelog
+changes() {
+    _cv=${1:-$VERSION}
+    awk -v v="$_cv" '
+        index($0, "## [" v "]") == 1 { on = 1; next }
+        on && /^## / { on = 0 }
+        on { print }' "$HERE/CHANGELOG.md" 2>/dev/null | sed '/./,$!d'
+}
+
 # ------------------------------------------------------------- status
 
 firmware() { sed -n 's/.*"webos_manufacturing_version"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' "$OS_INFO" 2>/dev/null | awk 'NR == 1'; }
@@ -729,6 +850,11 @@ case "${1:-status}" in
     test) cmd_test "${2:-}" ;;
     report) report ;;
     apply) cmd_apply ;;
+    update-check) update_check "${2:-}" ;;
+    update-install) update_install ;;
+    update-run) update_run ;;
+    update-status) update_status ;;
+    changes) changes "${2:-}" ;;
     version) say "$VERSION" ;;
-    *) die "Usage: sh usb-audio.sh status|check|on|off|use|test|report|apply|version" ;;
+    *) die "Usage: sh usb-audio.sh status|check|on|off|use|test|report|apply|update-check|update-install|update-status|changes|version" ;;
 esac

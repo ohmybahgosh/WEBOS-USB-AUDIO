@@ -3,7 +3,8 @@
 import os, sys
 from playwright.sync_api import sync_playwright
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
-SRC = os.path.join(ROOT, 'webos-app', 'src')
+# The assembled app (webos-app/build.sh --no-package), with What's new
+SRC = os.path.join(ROOT, 'webos-app', 'dist')
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'assets', 'screenshots')
 DEMO = open(os.path.join(ROOT, 'scripts', 'screenshots', 'demo.js')).read()
 os.makedirs(OUT, exist_ok=True)
@@ -23,6 +24,11 @@ SHOTS = [
     ('tv-tested', 'playing', ['ArrowRight', 'Enter']),
     ('tv-more', 'playing', ['ArrowRight', 'ArrowRight']),
     ('tv-help', 'playing', ['ArrowRight', 'ArrowRight', 'ArrowDown', 'Enter']),
+    ('tv-update', 'playing&upd=1', []),
+    ('tv-update-notes', 'playing&upd=1', ['Enter']),
+    ('tv-updating', 'playing&upd=1', ['Enter', 'Enter']),
+    ('tv-whatsnew', 'playing&updated=1.0.0', []),
+    ('tv-uptodate', 'playing', ['ArrowRight', 'ArrowRight']),
 ]
 with sync_playwright() as p:
     b = p.chromium.launch(executable_path=os.environ.get('CHROME') or None)
@@ -32,7 +38,7 @@ with sync_playwright() as p:
         pg.on('pageerror', lambda e: errors.append(str(e)))
         pg.add_init_script(DEMO)
         pg.goto('file://' + SRC + '/index.html?tv=' + tv)
-        pg.wait_for_timeout(400)
+        pg.wait_for_timeout(700)
         for k in keys:
             pg.keyboard.press(k)
             pg.wait_for_timeout(250)

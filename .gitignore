@@ -2,3 +2,5 @@
 node_modules/
 webos-app/build/
 *.ipk
+webos-app/dist/
+webos-app/out/
