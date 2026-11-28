@@ -448,15 +448,29 @@ ver_ge() {
     awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); if (m > n) n = m
         for (i = 1; i <= n; i++) { if (x[i] + 0 > y[i] + 0) exit 0; if (x[i] + 0 < y[i] + 0) exit 1 } exit 0 }'
 }
-# After an app update, the copies the hook runs get the newer script
+# Apps that carry this script and share the switch (the contract in
+# docs/shared-switch.md): USB Audio and TiviBro
+SHARERS="$APP_ID app.tivibro.tv"
+
+# After an app update, the copy the hook runs gets the newest script any
+# sharing app carries, so whichever app was updated last brings its fixes
 refresh_copy() {
-    _ac="$APP_DIR/assets/usb-audio.sh"
-    [ -f "$_ac" ] && [ -f "$DATA/usb-audio.sh" ] || return 0
-    [ "$_ac" -ef "$DATA/usb-audio.sh" ] && return 0
-    cmp -s "$_ac" "$DATA/usb-audio.sh" && return 0
-    ver_ge "$(ver_of "$_ac")" "$(ver_of "$DATA/usb-audio.sh")" || return 0
-    cp "$_ac" "$DATA/usb-audio.sh.new" && mv -f "$DATA/usb-audio.sh.new" "$DATA/usb-audio.sh"
-    [ -f "$APP_DIR/assets/ua.js" ] && cp "$APP_DIR/assets/ua.js" "$DATA/ua.js.new" && mv -f "$DATA/ua.js.new" "$DATA/ua.js"
+    [ -f "$DATA/usb-audio.sh" ] || return 0
+    _best=$DATA/usb-audio.sh
+    for _sa in $SHARERS; do
+        _ac="$APPS/$_sa/assets/usb-audio.sh"
+        [ -f "$_ac" ] && [ -f "${_ac%/*}/ua.js" ] || continue
+        [ "$_ac" -ef "$_best" ] && continue
+        cmp -s "$_ac" "$_best" && continue
+        ver_ge "$(ver_of "$_ac")" "$(ver_of "$_best")" && _best=$_ac
+    done
+    [ "$_best" = "$DATA/usb-audio.sh" ] && return 0
+    if ! cp "$_best" "$DATA/usb-audio.sh.new" || ! cp "${_best%/*}/ua.js" "$DATA/ua.js.new"; then
+        rm -f "$DATA/usb-audio.sh.new" "$DATA/ua.js.new"
+        return 0
+    fi
+    mv -f "$DATA/ua.js.new" "$DATA/ua.js" && mv -f "$DATA/usb-audio.sh.new" "$DATA/usb-audio.sh"
+    log_change copy-refreshed "$(ver_of "$DATA/usb-audio.sh")"
     return 0
 }
 

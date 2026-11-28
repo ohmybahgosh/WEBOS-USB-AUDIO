@@ -473,6 +473,33 @@ test_app_update_refreshes_copy() {
     check "copy is newer" grep -q 'VERSION="9.9.9"' "$(DATA)/usb-audio.sh"
 }
 
+test_copy_from_tivibro() {
+    # TiviBro carries a newer script: the hook's copy takes it, and an older
+    # one never replaces a newer one
+    app_install
+    run_app on
+    _tb="$UA_ROOT$APPD/app.tivibro.tv/assets"
+    mkdir -p "$_tb"; echo '{}' > "$UA_ROOT$APPD/app.tivibro.tv/appinfo.json"
+    sed 's/^VERSION="1.0.0"/VERSION="1.2.0"/' "$ROOT/usb-audio.sh" > "$_tb/usb-audio.sh"; cp "$ROOT/ua.js" "$_tb/"
+    restart
+    run_data apply
+    check "took tivibro's newer copy" grep -q 'VERSION="1.2.0"' "$(DATA)/usb-audio.sh"
+    sed 's/^VERSION="1.0.0"/VERSION="0.9.0"/' "$ROOT/usb-audio.sh" > "$_tb/usb-audio.sh"
+    restart
+    run_data apply
+    check "older never replaces newer" grep -q 'VERSION="1.2.0"' "$(DATA)/usb-audio.sh"
+}
+test_copy_needs_helper() {
+    app_install
+    run_app on
+    _tb="$UA_ROOT$APPD/app.tivibro.tv/assets"
+    mkdir -p "$_tb"
+    sed 's/^VERSION="1.0.0"/VERSION="1.2.0"/' "$ROOT/usb-audio.sh" > "$_tb/usb-audio.sh"
+    restart
+    run_data apply
+    check "no ua.js next to it: not taken" grep -q 'VERSION="1.0.0"' "$(DATA)/usb-audio.sh"
+}
+
 test_use() {
     run on
     run use
@@ -670,7 +697,7 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
     off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
     restart_apply restart_without_hook apply_no_settings apply_configd_late apply_firmware_changed \
-    uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy \
+    uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy copy_from_tivibro copy_needs_helper \
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
     update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes; do
     t "$c" "test_$c"
