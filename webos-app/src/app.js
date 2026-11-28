@@ -192,6 +192,7 @@
         if (s.override === 'other') { tips.push(['', T('Another tool saved its own list of LG features in configd.  USB Audio leaves it alone.')]); }
         if (s.lastApply && s.lastApply.time && !/^on/.test(s.lastApply.result) && on) { tips.push(['', T('The last start didn\'t finish turning it on.  It tries again at the next start.')]); }
         if (on && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
+        if (on && d.present && !s.usbOutput) { tips.push(['tip', T('Greyed out in LG\'s menu?  It was plugged in before USB sound was on: unplug it and plug it in again, or use it now from here.')]); }
         if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself, soundbar included.')]); }
         if (s.state === 'off') { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
         $('findings').innerHTML = tips.map(function (t) { return '<li class="' + t[0] + '">' + esc(t[1]) + '</li>'; }).join('');
