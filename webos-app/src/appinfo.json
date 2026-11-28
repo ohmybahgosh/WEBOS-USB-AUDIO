@@ -1,0 +1,16 @@
+{
+    "id": "org.ohmybahgosh.usbaudio",
+    "version": "1.0.0",
+    "vendor": "OhMyBahGosh",
+    "type": "web",
+    "main": "index.html",
+    "title": "USB Audio",
+    "icon": "icon80.png",
+    "largeIcon": "icon130.png",
+    "iconColor": "#14111c",
+    "bgColor": "#110d18",
+    "appDescription": "Turn on LG's hidden USB sound output on a rooted LG TV",
+    "disableBackHistoryAPI": true,
+    "resolution": "1920x1080",
+    "extraLargeIcon": "icon512.png"
+}

@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>USB Audio</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <img src="icon160.png" alt="">
+    <div class="titles">
+      <h1>USB Audio</h1>
+      <div class="prompt"><span class="pr">root@lgtv:~#</span> usb-audio status<span class="cursor"></span></div>
+    </div>
+    <span id="meta" class="meta">Loading…</span>
+  </header>
+
+  <main>
+    <section class="card" id="status">
+      <div class="hero"><span id="dot" class="dot dot-wait"></span><b id="headline">Checking…</b></div>
+      <div id="subline" class="sub">Reading this TV's sound setup.</div>
+      <table id="facts"></table>
+      <ul id="findings"></ul>
+    </section>
+
+    <section class="actions" id="actions">
+      <nav class="tabs" id="tabs">
+        <span class="tab" tabindex="0" data-tab="sound">Sound</span>
+        <span class="tab" tabindex="0" data-tab="test">Test</span>
+        <span class="tab" tabindex="0" data-tab="more">More</span>
+      </nav>
+      <div class="rows" id="rows">
+      <div class="btn" tabindex="0" data-tab="sound" data-action="main"><span>USB sound<small id="main-hint"></small></span> <span class="tog" id="tog-main"></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="use" id="use-row"><span>Use the USB device now<small id="use-hint"></small></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="where"><span>Where to find it<small>Settings > Sound > Sound Out > Use Wired Speaker</small></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="works"><span>What works<small>headsets, speakers and DACs, codecs, lip sync</small></span></div>
+      <div class="btn" tabindex="0" data-tab="test" data-action="test"><span>Test sound<small id="test-hint">a 3 second tone through the current Sound Out</small></span></div>
+      <div class="btn" tabindex="0" data-tab="test" data-action="left"><span>Left only<small>checks the left and right channels aren't swapped</small></span></div>
+      <div class="btn" tabindex="0" data-tab="test" data-action="right"><span>Right only<small>the same tone, right side only</small></span></div>
+      <div class="btn" tabindex="0" data-tab="test" data-action="device"><span>Device details<small>what the TV sees: name, formats, rates, channels</small></span></div>
+      <div class="btn btn-update" tabindex="0" data-tab="more" data-action="update" id="upd-row" style="display:none"><span><span id="upd-title">Update available</span><small id="upd-sub"></small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="update" id="updates-row"><span>Updates<small id="update-hint">checks for a newer USB Audio when the app opens</small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="help"><span>Help and report<small>a report to paste, or a QR code for a GitHub issue</small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="lang"><span>Language<small id="lang-hint">English</small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="about"><span>About<small>MIT License, by OhMyBahGosh</small></span></div>
+      </div>
+      <div class="rail" id="rail"><i class="rail-cap up"></i><b class="rail-thumb" id="rail-thumb"></b><i class="rail-cap down"></i></div>
+    </section>
+  </main>
+
+  <footer>
+    <span><span class="k">OK</span>Select</span>
+    <span><span class="k">◀ ▶</span>Tabs</span>
+    <span><span class="k">▲ ▼</span>Move</span>
+    <span><span class="k">BACK</span>Exit</span>
+    <span class="right">github.com/ohmybahgosh/WEBOS-USB-AUDIO</span>
+  </footer>
+</div>
+<div class="scan"></div>
+
+<div id="overlay" class="overlay hidden">
+  <div class="panel">
+    <div id="overlay-title" class="panel-title"></div>
+    <div id="overlay-body" class="panel-body"></div>
+    <div id="overlay-hint" class="panel-hint"></div>
+  </div>
+</div>
+
+<script src="app.js"></script>
+</body>
+</html>

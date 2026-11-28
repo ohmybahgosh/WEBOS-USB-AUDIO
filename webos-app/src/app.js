@@ -1,0 +1,490 @@
+/*
+ * WEBOS-USB-AUDIO TV app.
+ *
+ * A remote-friendly front end for usb-audio.sh, bundled in assets/.  Root
+ * commands go through the Homebrew Channel's own root service
+ * (luna://org.webosbrew.hbchannel.service/exec).  Plain ES5 for older webOS
+ * browsers.  Same layout and remote handling as FW Block and LG-USB-2-ETH0.
+ */
+(function () {
+    'use strict';
+
+    var I18N = window.UA_I18N || null;
+    var T = I18N ? I18N.T : function (t, v) { return v ? t.replace(/\{(\w+)\}/g, function (m, k) { return k in v ? v[k] : m; }) : t; };
+    var TS = I18N ? I18N.TS : function (t) { return t; };
+
+    var HBC_EXEC = 'luna://org.webosbrew.hbchannel.service/exec';
+    var KEY = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, ENTER: 13, BACK: 461, ESC: 27, BACKSPACE: 8 };
+    var appDir = decodeURIComponent(window.location.pathname).replace(/\/[^\/]*$/, '');
+    var SCRIPT = appDir + '/assets/usb-audio.sh';
+    var REPO = 'github.com/ohmybahgosh/WEBOS-USB-AUDIO';
+    var TABS = ['sound', 'test', 'more'];
+
+    var state = null;
+    var busy = false;
+    var overlayMode = null; // null, 'busy', 'message', 'confirm'
+    var onConfirm = null;
+    var onClose = null;
+    var tab = 'sound';
+    var onTabs = false;
+    var current = 0;
+
+    function $(id) { return document.getElementById(id); }
+    function esc(s) {
+        return String(s === undefined || s === null ? '' : s)
+            .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    }
+    function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
+    function p(html) { return '<p>' + html + '</p>'; }
+    function pre(s) { return '<pre>' + esc(s) + '</pre>'; }
+
+    // ------------------------------------------------------------------ luna
+
+    var live = [];
+    function luna(uri, params, cb) {
+        if (typeof window.PalmServiceBridge === 'undefined') {
+            cb({ returnValue: false, errorText: 'Not running on a webOS TV' });
+            return;
+        }
+        // Kept referenced until it answers: webOS can otherwise throw away a
+        // bridge (and its answer) during a slow call
+        var bridge = new window.PalmServiceBridge();
+        live.push(bridge);
+        bridge.onservicecallback = function (msg) {
+            var reply;
+            try { reply = JSON.parse(msg); } catch (e) { reply = { returnValue: false, errorText: 'Unreadable reply' }; }
+            var i = live.indexOf(bridge);
+            if (i >= 0) { live.splice(i, 1); }
+            bridge = null;
+            cb(reply);
+        };
+        bridge.call(uri, JSON.stringify(params));
+    }
+
+    // Run the bundled script as root. cb(ok, stdout, stderr)
+    function runScript(args, cb) {
+        if (window.UA_DEMO) { window.UA_DEMO(args, cb); return; }
+        luna(HBC_EXEC, { command: 'sh ' + shq(SCRIPT) + ' ' + args + ' 2>&1' }, function (r) {
+            cb(r.returnValue !== false, r.stdoutString || '', r.errorText || r.stderrString || '');
+        });
+    }
+    function parse(out) {
+        var i = out.indexOf('{');
+        try { return JSON.parse(out.slice(i)); } catch (e) { return null; }
+    }
+
+    // ------------------------------------------------------------------ words
+
+    function pad(n) { return n < 10 ? '0' + n : String(n); }
+    function ago(t) {
+        var s = Math.max(0, Math.round(Date.now() / 1000 - t));
+        if (s < 90) { return T('just now'); }
+        if (s < 5400) { return T('{n} minutes ago', { n: Math.round(s / 60) }); }
+        if (s < 129600) { return T('{n} hours ago', { n: Math.round(s / 3600) }); }
+        return T('{n} days ago', { n: Math.round(s / 86400) });
+    }
+    // LG's names for its sound outputs, as its own menu shows them
+    function outName(o) {
+        var names = {
+            tv_speaker: T('TV Speaker'),
+            usb_speaker: T('USB Device'),
+            external_arc: T('HDMI(ARC) Device'),
+            tv_speaker_external_arc: T('TV Speaker + HDMI(ARC) Device'),
+            external_optical: T('Optical Out Device'),
+            tv_speaker_external_optical: T('TV Speaker + Optical Out Device'),
+            bt_soundbar: T('Bluetooth Device'),
+            tv_speaker_bluetooth: T('TV Speaker + Bluetooth Device'),
+            tv_speaker_headphone: T('TV Speaker + Wired Headphones'),
+            headphone: T('Wired Headphones'),
+            soundbar: T('LG Sound Sync')
+        };
+        return names[o] || o || T('unknown');
+    }
+    function chName(c) {
+        var n = +c;
+        if (n === 1) { return T('mono'); }
+        if (n === 2) { return T('stereo'); }
+        return n ? T('{n} channels', { n: n }) : '';
+    }
+    function rateName(r) {
+        var list = String(r || '').split(/[ ,]+/).filter(function (x) { return x; });
+        if (!list.length) { return ''; }
+        var top = Math.max.apply(null, list.map(Number));
+        return (top % 1000 ? (top / 1000).toFixed(1) : top / 1000) + ' kHz';
+    }
+    function fmt(d) {
+        return [rateName(d.rates), chName(d.channels)].filter(function (x) { return x; }).join(' ');
+    }
+    function ownerName(o) {
+        return { 'org.ohmybahgosh.usbaudio': 'USB Audio', 'app.tivibro.tv': 'TiviBro', ssh: T('SSH') }[o] || o;
+    }
+    function why(f) {
+        return {
+            root: T('It isn\'t running as root.  Open the Homebrew Channel once, check it says the system is rooted, then come back.'),
+            node: T('This TV has no node, which USB Audio needs to change configd\'s settings safely.'),
+            audiod: T('This TV\'s sound daemon doesn\'t have LG\'s USB sound output.'),
+            output: T('This TV\'s sound outputs don\'t include usb_speaker.'),
+            kernel: T('This TV\'s kernel has no USB audio driver.'),
+            list: T('configd didn\'t answer.  Try again in a minute.'),
+            stock: T('configd didn\'t say which features LG turned on for this TV.')
+        }[f] || f;
+    }
+
+    // ------------------------------------------------------------------ status
+
+    function row(k, v, cls) {
+        return '<tr><td>' + esc(k) + '</td><td' + (cls ? ' class="' + cls + '"' : '') + '>' + v + '</td></tr>';
+    }
+
+    function render(s) {
+        state = s;
+        var d = s.device || {};
+        var on = s.state === 'on' || s.state === 'lg';
+        var dot = 'dot-wait', head = '', headCls = '', sub = '';
+        if (s.state === 'unavailable') {
+            dot = 'dot-bad'; headCls = 'open';
+            head = T('Not available on this TV');
+            sub = why((s.fails || [])[0]);
+        } else if (!on) {
+            dot = 'dot-wait'; head = T('USB sound is off');
+            sub = T('This TV has LG\'s USB sound output, switched off.  Turn it on to use USB headsets, speakers and DACs.');
+        } else if (s.usbOutput && d.present) {
+            dot = 'dot-ok'; headCls = 'lit';
+            head = d.playing ? T('Playing through USB') : T('USB sound is on');
+            sub = T('The TV\'s sound goes to {name}.', { name: d.name });
+        } else if (d.present) {
+            dot = 'dot-warn'; headCls = 'part';
+            head = T('USB sound is on');
+            sub = T('{name} is plugged in, but the sound goes to {out}.  Use it now, or pick it in LG\'s Sound Out menu.', { name: d.name, out: outName(s.soundOutput) });
+        } else {
+            dot = 'dot-ok'; headCls = 'lit';
+            head = T('USB sound is on');
+            sub = T('Plug in a USB headset, speaker or DAC.  The TV switches to it by itself.');
+        }
+        if (s.state === 'lg') { sub = T('LG turns it on for this TV already, so USB Audio has nothing to change.') + '  ' + sub; }
+        $('dot').className = 'dot ' + dot;
+        $('headline').textContent = head;
+        $('headline').className = headCls;
+        $('subline').textContent = sub;
+
+        var f = '';
+        f += row(T('Sound Out'), esc(outName(s.soundOutput)), s.usbOutput ? 'ok' : '');
+        if (d.present) {
+            f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
+            f += row(T('Playing'), d.playing ? esc(T('Yes')) : esc(T('No, nothing is playing to it')), d.playing ? 'ok' : 'dim');
+        } else if (on) {
+            f += row(T('USB device'), esc(T('none plugged in')), 'dim');
+        }
+        if (s.state !== 'unavailable') {
+            var at = s.state === 'lg' ? T('LG turns it on') : (s.hook ? T('Yes') : T('Off'));
+            f += row(T('At every start'), esc(at), s.hook || s.state === 'lg' ? 'ok' : 'dim');
+        }
+        var owners = (s.owners || []).map(ownerName);
+        if (owners.length) { f += row(T('Turned on by'), esc(owners.join(', '))); }
+        if (s.lastApply && s.lastApply.time) {
+            var good = /^on/.test(s.lastApply.result);
+            f += row(T('Last start'), esc(ago(s.lastApply.time) + ': ' + (good ? T('turned on') : TS(s.lastApply.result))), good ? '' : 'warn');
+        }
+        $('facts').innerHTML = f;
+
+        var tips = [];
+        if (s.override === 'other') { tips.push(['', T('Another tool saved its own list of LG features in configd.  USB Audio leaves it alone.')]); }
+        if (s.lastApply && s.lastApply.time && !/^on/.test(s.lastApply.result) && on) { tips.push(['', T('The last start didn\'t finish turning it on.  It tries again at the next start.')]); }
+        if (on && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
+        if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself.')]); }
+        if (s.state === 'off') { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
+        $('findings').innerHTML = tips.map(function (t) { return '<li class="' + t[0] + '">' + esc(t[1]) + '</li>'; }).join('');
+        $('status').className = 'card' + (tips.length + (f.match(/<tr>/g) || []).length > 7 ? ' compact' : '');
+
+        $('meta').innerHTML = esc(s.webos ? 'webOS ' + s.webos : '') + (s.webos ? '  ·  ' : '') + 'v' + esc(s.version);
+        renderRows(s);
+    }
+
+    function renderRows(s) {
+        var on = s.state === 'on' || s.state === 'lg';
+        var d = s.device || {};
+        $('tog-main').className = 'tog' + (on ? ' on' : '');
+        var hint;
+        if (s.state === 'unavailable') { hint = T('not available on this TV'); }
+        else if (s.state === 'lg') { hint = T('LG turns it on for this TV'); }
+        else if (on) { hint = T('on, and again at every start'); }
+        else { hint = T('LG\'s own USB headset and speaker output'); }
+        $('main-hint').textContent = hint;
+        $('tog-main').parentNode.className = 'btn' + (s.state === 'unavailable' || s.state === 'lg' ? ' disabled' : '');
+
+        var useOk = on && d.present && !s.usbOutput;
+        $('use-row').className = 'btn' + (useOk ? '' : ' disabled');
+        $('use-hint').textContent = !on ? T('turn USB sound on first') :
+            (!d.present ? T('plug in a USB headset, speaker or DAC') :
+                (s.usbOutput ? T('the sound already goes to {name}', { name: d.name }) : T('switch Sound Out to {name}', { name: d.name })));
+        $('test-hint').textContent = T('a 3 second tone through {out}', { out: outName(s.soundOutput) });
+        fitRows();
+    }
+
+    function noRoot(err) {
+        $('dot').className = 'dot dot-bad';
+        $('headline').textContent = T('No root access');
+        $('headline').className = 'open';
+        $('subline').textContent = T('This app runs as root through the Homebrew Channel.  Open the Homebrew Channel once, check it says the system is rooted, then come back.');
+        $('facts').innerHTML = err ? row(T('Error'), esc(err), 'bad') : '';
+        $('findings').innerHTML = '';
+    }
+
+    function refresh(cb) {
+        runScript('status --json', function (ok, out, err) {
+            var s = ok ? parse(out) : null;
+            if (s && s.version) { render(s); } else { noRoot(err || out); }
+            if (cb) { cb(s); }
+        });
+    }
+
+    // ------------------------------------------------------------------ overlay
+
+    function overlay(mode, title, body, hint) {
+        overlayMode = mode;
+        $('overlay-title').textContent = title;
+        $('overlay-body').innerHTML = body;
+        $('overlay-hint').textContent = hint || '';
+        $('overlay').className = 'overlay';
+    }
+    function closeOverlay() {
+        var after = onClose;
+        overlayMode = null;
+        onConfirm = null;
+        onClose = null;
+        $('overlay').className = 'overlay hidden';
+        focusCurrent();
+        if (after) { after(); }
+    }
+    function message(title, body, after) {
+        overlay('message', title, body, T('Press OK or BACK to close.'));
+        onClose = after || null;
+    }
+    function confirm(title, body, fn) {
+        onConfirm = fn;
+        overlay('confirm', title, body, T('Press OK to go ahead, or BACK to cancel.'));
+    }
+    function working(title) {
+        overlay('busy', title, '<span class="spinner"></span>' + esc(T('Working on it…')), '');
+    }
+    function act(title, args, after) {
+        busy = true;
+        working(title);
+        runScript(args, function (ok, out, err) {
+            busy = false;
+            refresh(function () {
+                var text = TS((out || err || '').replace(/\s+$/, ''));
+                if (after) { after(ok, text); return; }
+                message(ok ? T('{title}: done', { title: title }) : T('{title}: something went wrong', { title: title }), text ? pre(text) : '');
+            });
+        });
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    function menuPath() {
+        return '<div class="path">' + [T('Settings'), T('Sound'), T('Sound Out'), T('Use Wired Speaker'), '<b>' + esc(T('USB Device')) + '</b>']
+            .map(function (x, i) { return i < 4 ? esc(x) : x; }).join('<i>›</i>') + '</div>';
+    }
+
+    function tone(side) {
+        var s = state || {};
+        var to = outName(s.soundOutput);
+        busy = true;
+        working(T('Playing a test tone'));
+        runScript('test' + (side ? ' ' + side : ''), function (ok, out) {
+            busy = false;
+            if (!ok) { message(T('Test sound: something went wrong'), pre(out)); return; }
+            var where = side === 'left' ? T('only in the left ear or speaker') : (side === 'right' ? T('only in the right ear or speaker') : T('in both ears or speakers'));
+            message(T('Did you hear it?'),
+                p(esc(T('A 3 second tone played through {out}.  You should have heard it {where}.', { out: to, where: where }))) +
+                (s.usbOutput ? '' : p(esc(T('The sound isn\'t going to the USB device right now, so it played through {out}.  Use the USB device first to test it.', { out: to })))) +
+                p(esc(T('Nothing?  Check the volume, then try the device in a computer to see that it works.'))));
+        });
+    }
+
+    var actions = {
+        main: function () {
+            var s = state;
+            if (!s || s.state === 'unavailable') {
+                message(T('Not available on this TV'), p(esc(why(((s && s.fails) || [])[0]))));
+                return;
+            }
+            if (s.state === 'lg') {
+                message(T('LG turns it on for this TV'), p(esc(T('This TV already has USB sound from LG, so there\'s nothing to switch.'))));
+                return;
+            }
+            if (s.state === 'on') {
+                var others = (s.owners || []).filter(function (o) { return o !== 'org.ohmybahgosh.usbaudio' && o !== 'ssh'; });
+                confirm(T('Turn USB sound off?'),
+                    (s.usbOutput ? p(esc(T('The sound goes back to {out} first, so nothing goes quiet.', { out: outName(s.prevOutput || 'tv_speaker') }))) : '') +
+                    (others.length ? p(esc(T('{who} also uses it, so it stays on until {who} turns it off too.', { who: others.map(ownerName).join(', ') }))) :
+                        p(esc(T('USB Device leaves LG\'s Sound Out menu, and the TV is back to how LG ships it.')))),
+                    function () { act(T('Turning USB sound off'), 'off'); });
+                return;
+            }
+            confirm(T('Turn USB sound on?'),
+                p(esc(T('This switches on the USB headset and speaker output LG built into webOS.  Nothing is installed or replaced, and nothing playing stops.'))) +
+                p(esc(T('Then USB Device is in LG\'s menu:'))) + menuPath() +
+                p(esc(T('Undo: turn it off here, or remove the app.'))),
+                function () { act(T('Turning USB sound on'), 'on'); });
+        },
+        use: function () {
+            var s = state || {}, d = s.device || {};
+            if (!(s.state === 'on' || s.state === 'lg')) { message(T('USB sound is off'), p(esc(T('Turn USB sound on first.')))); return; }
+            if (!d.present) { message(T('No USB device'), p(esc(T('Plug in a USB headset, speaker or DAC.  The TV usually switches to it by itself.')))); return; }
+            if (s.usbOutput) { message(T('Already on the USB device'), p(esc(T('The sound already goes to {name}.', { name: d.name })))); return; }
+            act(T('Switching to {name}', { name: d.name }), 'use');
+        },
+        where: function () {
+            message(T('Where to find it'),
+                p(esc(T('With USB sound on, LG\'s own menu has the USB device:'))) + menuPath() +
+                p(esc(T('LG\'s help text there: "Enjoy TV sound through USB headset and USB speaker.  It may not work properly depending on the connected device because of compatibility issues."'))) +
+                p(esc(T('Plugging a device in usually switches to it by itself, and unplugging goes back to what you had before.'))));
+        },
+        works: function () {
+            message(T('What works'),
+                p(esc(T('USB headsets, USB speakers and USB DACs that work without a driver on a computer (USB Audio Class).'))) +
+                p(esc(T('Sound from every app and input.  The TV decodes Dolby Digital, AAC and the rest, then sends plain PCM over USB, so a stereo device gets the TV\'s mix in stereo.'))) +
+                p(esc(T('Lip sync is LG\'s own, as on its other outputs.  A headset\'s volume and mute buttons change the TV\'s volume.'))) +
+                p(esc(T('Not on this output: Sound Mode and the equalizer (LG shows "Not Supported"), and Dolby passthrough.'))));
+        },
+        test: function () { tone(''); },
+        left: function () { tone('left'); },
+        right: function () { tone('right'); },
+        device: function () {
+            var d = (state && state.device) || {};
+            if (!d.present) { message(T('Device details'), p(esc(T('No USB sound device is plugged in.')))); return; }
+            message(T('Device details'), '<table>' +
+                row(T('Name'), esc(d.name)) + row(T('Card'), esc(d.card)) +
+                row(T('Channels'), esc(d.channels + ' (' + chName(d.channels) + ')')) +
+                row(T('Sample rates'), esc(String(d.rates).replace(/,\s*/g, ', ') + ' Hz')) +
+                row(T('Playing now'), d.playing ? esc(T('Yes')) : esc(T('No')), d.playing ? 'ok' : 'dim') + '</table>');
+        },
+        update: function () {
+            message(T('Updates'), p(esc(T('USB Audio {v} is the newest version.', { v: (state && state.version) || '' }))));
+        },
+        help: function () {
+            busy = true;
+            working(T('Making a report'));
+            runScript('report', function (ok, out) {
+                busy = false;
+                message(T('Help and report'),
+                    p(esc(T('The start of the report is below.  Over SSH, the whole report: sh /var/lib/webosbrew/usb-audio/usb-audio.sh report'))) +
+                    pre((out || '').split('\n').slice(0, 14).join('\n')));
+            });
+        },
+        lang: function () {
+            message(T('Language'), p(esc(T('English, Español and Русский.  The TV\'s menu language is used unless you pick one here.'))));
+        },
+        about: function () {
+            message(T('About USB Audio'),
+                p(esc(T('USB Audio {v} turns on LG\'s hidden USB sound output on rooted LG TVs.', { v: (state && state.version) || '' }))) +
+                p(esc(T('MIT License, by OhMyBahGosh.  {repo}', { repo: REPO }))) +
+                p(esc(T('Thanks to Glasshouse for documenting where LG keeps the switch.'))));
+        }
+    };
+
+    // ------------------------------------------------------------------ tabs
+
+    function tabRows(t) {
+        return Array.prototype.slice.call(document.querySelectorAll('.btn[data-tab="' + t + '"]')).filter(function (b) {
+            return b.style.display !== 'none';
+        });
+    }
+    function fitRows() {
+        Array.prototype.slice.call(document.querySelectorAll('.tab')).forEach(function (el) {
+            var t = el.getAttribute('data-tab');
+            el.className = 'tab' + (t === tab ? ' on' : '');
+        });
+        Array.prototype.slice.call(document.querySelectorAll('.btn')).forEach(function (b) {
+            b.className = b.className.replace(/ ?off-tab/g, '') + (b.getAttribute('data-tab') === tab ? '' : ' off-tab');
+        });
+        var bar = $('tabs');
+        bar.className = 'tabs';
+        if (bar.scrollWidth > bar.clientWidth) { bar.className = 'tabs small'; }
+    }
+    function openTab(t) { tab = t; current = 0; fitRows(); focusCurrent(); }
+    function stepTab(dir) {
+        var i = TABS.indexOf(tab) + dir;
+        if (i >= 0 && i < TABS.length) { openTab(TABS[i]); }
+    }
+
+    // ------------------------------------------------------------------ remote
+
+    function buttons() { return tabRows(tab); }
+    function focusCurrent() {
+        if (overlayMode) { return; }
+        var tabEl = onTabs ? document.querySelector('.tab[data-tab="' + tab + '"]') : null;
+        var list = buttons();
+        if (!list.length) { if (tabEl) { tabEl.focus(); } return; }
+        if (current >= list.length) { current = list.length - 1; }
+        if (tabEl) { tabEl.focus(); } else { list[current].focus({ preventScroll: true }); }
+    }
+    function exitApp() {
+        if (window.PalmSystem && window.PalmSystem.platformBack) { window.PalmSystem.platformBack(); }
+        else { window.close(); }
+    }
+    function isBack(k) { return k === KEY.BACK || k === KEY.ESC || k === KEY.BACKSPACE; }
+    function press(btn) {
+        if (btn && !busy && !overlayMode) { actions[btn.getAttribute('data-action')](); }
+    }
+
+    document.addEventListener('keydown', function (e) {
+        var k = e.keyCode;
+        if (overlayMode) {
+            e.preventDefault();
+            if (overlayMode === 'busy') { return; }
+            if (k === KEY.ENTER && overlayMode === 'confirm' && onConfirm) { var fn = onConfirm; onConfirm = null; fn(); }
+            else if (k === KEY.ENTER || isBack(k)) { closeOverlay(); }
+            return;
+        }
+        var list = buttons();
+        if (onTabs) {
+            if (k === KEY.LEFT) { stepTab(-1); }
+            else if (k === KEY.RIGHT) { stepTab(1); }
+            else if (k === KEY.DOWN || k === KEY.ENTER) { onTabs = false; current = 0; focusCurrent(); }
+            else if (isBack(k)) { exitApp(); }
+            e.preventDefault();
+            return;
+        }
+        if (k === KEY.DOWN) { current = Math.min(current + 1, list.length - 1); focusCurrent(); }
+        else if (k === KEY.UP && current === 0) { onTabs = true; focusCurrent(); }
+        else if (k === KEY.UP) { current = Math.max(current - 1, 0); focusCurrent(); }
+        else if (k === KEY.LEFT) { stepTab(-1); }
+        else if (k === KEY.RIGHT) { stepTab(1); }
+        else if (k === KEY.ENTER) { press(list[current]); }
+        else if (isBack(k)) { exitApp(); }
+        else { return; }
+        e.preventDefault();
+    });
+
+    // Magic Remote pointer: hovering moves the focus, clicking acts
+    Array.prototype.slice.call(document.querySelectorAll('.btn')).forEach(function (btn) {
+        btn.addEventListener('mouseover', function () { if (!overlayMode) { onTabs = false; current = buttons().indexOf(btn); focusCurrent(); } });
+        btn.addEventListener('click', function () { current = buttons().indexOf(btn); press(btn); });
+    });
+    Array.prototype.slice.call(document.querySelectorAll('.tab')).forEach(function (el) {
+        el.addEventListener('click', function () { if (!overlayMode) { onTabs = true; openTab(el.getAttribute('data-tab')); } });
+    });
+    $('overlay').addEventListener('click', function () {
+        if (overlayMode === 'confirm' && onConfirm) { var fn = onConfirm; onConfirm = null; fn(); }
+        else if (overlayMode === 'message') { closeOverlay(); }
+    });
+
+    document.addEventListener('webOSRelaunch', function () { if (!busy) { refresh(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden && !busy) { refresh(); } });
+    // Check again now and then: a device plugged in or out shows up
+    setInterval(function () { if (!document.hidden && !busy && !overlayMode) { refresh(); } }, 5000);
+
+    function fitScreen() {
+        var w = window.innerWidth || 1920, h = window.innerHeight || 1080;
+        var z = Math.min(w / 1920, h / 1080);
+        document.body.style.zoom = (z > 0.3 && z < 0.98) ? String(z) : '';
+    }
+    fitScreen();
+    window.addEventListener('resize', fitScreen);
+    fitRows();
+    focusCurrent();
+    refresh();
+}());

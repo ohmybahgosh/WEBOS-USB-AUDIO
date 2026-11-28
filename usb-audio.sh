@@ -661,7 +661,8 @@ status_json() {
         "$(js "$SOUND")" "$(jb "$(is_usb "$SOUND" && echo 1)")" "$(js "$(cat "$PREV" 2>/dev/null)")"
     printf '"device":{"present":%s,"card":%s,"name":%s,"channels":%s,"rates":%s,"playing":%s},' \
         "$(jb "$DEV_NAME")" "$(js "$DEV_CARD")" "$(js "$DEV_NAME")" "$(js "$DEV_CH")" "$(js "$DEV_RATES")" "$(jb "$DEV_PLAYING")"
-    printf '"lastApply":{"time":%s,"result":%s}}\n' "$(jn "${_lr%% *}")" "$(js "${_lr#* }")"
+    printf '"lastApply":{"time":%s,"result":%s},' "$(jn "${_lr%% *}")" "$(js "${_lr#* }")"
+    printf '"webos":%s,"firmware":%s}\n' "$(js "$(webos)")" "$(js "$(firmware)")"
 }
 
 status_text() {
