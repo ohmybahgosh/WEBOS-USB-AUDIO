@@ -1,0 +1,76 @@
+name: Release
+
+# Push a tag like v1.0.0 and this publishes a GitHub release with the TV app
+# (IPK), its Homebrew Channel manifest, the script and its helper, and
+# SHA256SUMS, each signed with the release key, after the tests pass, and the
+# knowledge base for AI assistants (scripts/ai-context.sh).
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      # Pinned to exact commits: this job can publish releases
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 20
+      - name: Install shells
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq busybox dash
+      - name: Test before releasing
+        run: |
+          shellcheck -s sh usb-audio.sh
+          sh tests/run.sh busybox
+          node tests/check-i18n.js
+          sh webos-app/build.sh --no-package
+          node tests/check-signing.js .cache/tweetnacl-1.0.3-nacl-fast.min.js
+      - name: Check the tag matches the script version
+        run: |
+          v=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' usb-audio.sh)
+          [ "${GITHUB_REF_NAME#v}" = "$v" ] || { echo "Tag $GITHUB_REF_NAME does not match VERSION=$v"; exit 1; }
+      - name: Check the changelog has this version, dated
+        run: |
+          v=${GITHUB_REF_NAME#v}
+          grep -q "^## \[$v\] - [0-9]\{4\}-[0-9]\{2\}-[0-9]\{2\}" CHANGELOG.md || { echo "::error::CHANGELOG.md has no dated section for $v"; exit 1; }
+      - name: Build the TV app (IPK) and its Homebrew Channel manifest
+        run: |
+          npm install -g @webos-tools/cli@3.2.6
+          sh webos-app/build.sh
+          cp webos-app/out/*.ipk webos-app/out/*.manifest.json .
+          # The translated changelogs, so the app can show what's new in its
+          # language (signed below, and checked by the app like the manifest)
+          cp docs/changelog.es.md docs/changelog.ru.md .
+      - name: The knowledge base for AI assistants
+        run: sh scripts/ai-context.sh usb-audio-for-ai.md
+      - name: Build checksums
+        run: sha256sum usb-audio.sh ua.js *.ipk *.manifest.json changelog.*.md > SHA256SUMS
+      # The app only installs an update whose manifest this key signed.  The
+      # private key is the RELEASE_SIGNING_KEY secret and never touches disk.
+      - name: Sign the release
+        env:
+          RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}
+        run: |
+          [ -n "$RELEASE_SIGNING_KEY" ] || { echo "::error::No RELEASE_SIGNING_KEY secret: releases must be signed."; exit 1; }
+          node scripts/release-sign.js *.manifest.json *.ipk usb-audio.sh ua.js changelog.*.md SHA256SUMS
+          [ "$(node scripts/release-sign.js --public-key)" = "$(sed -n "s/^var RELEASE_PUBKEY = '\(.*\)';$/\1/p" update.js)" ] || { echo "::error::The signing key isn't the one update.js trusts."; exit 1; }
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          notes=$(awk -v v="${GITHUB_REF_NAME#v}" '
+            $0 ~ "^## \\[?" v { on = 1; next }
+            on && /^## / { exit }
+            on { print }' CHANGELOG.md)
+          gh release create "$GITHUB_REF_NAME" usb-audio.sh ua.js *.ipk *.manifest.json changelog.*.md SHA256SUMS *.minisig usb-audio-for-ai.md \
+            --title "USB Audio $GITHUB_REF_NAME" \
+            --notes "${notes:-See CHANGELOG.md}"
