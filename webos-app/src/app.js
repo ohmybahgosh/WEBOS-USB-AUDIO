@@ -172,7 +172,7 @@
         if (d.present) {
             f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
             // The TV keeps the stream open while it's the Sound Out, even with nothing playing
-            f += row(T('Sound to it'), d.playing ? esc(T('Yes, the TV\'s sound goes to it')) : esc(T('No, it\'s not the Sound Out')), d.playing ? 'ok' : 'dim');
+            f += row(T('Sound to it'), d.playing ? esc(T('Yes')) : esc(T('No, not the Sound Out')), d.playing ? 'ok' : 'dim');
         } else if (on) {
             f += row(T('USB device'), esc(T('none plugged in')), 'dim');
         }
