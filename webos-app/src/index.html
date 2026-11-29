@@ -33,7 +33,7 @@
       <div class="rows" id="rows">
       <div class="btn" tabindex="0" data-tab="sound" data-action="main"><span>USB sound<small id="main-hint"></small></span> <span class="tog" id="tog-main"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="use" id="use-row"><span>Use the USB device now<small id="use-hint"></small></span></div>
-      <div class="btn" tabindex="0" data-tab="sound" data-action="where"><span>Where to find it<small>Settings > Sound > Sound Out > Use Wired Speaker</small></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="where"><span>Where to find it<small id="where-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="works"><span>What works<small>headsets, speakers and DACs, codecs, lip sync</small></span></div>
       <div class="btn" tabindex="0" data-tab="test" data-action="test"><span>Test sound<small id="test-hint">a 3 second tone through the current Sound Out</small></span></div>
       <div class="btn" tabindex="0" data-tab="test" data-action="left"><span>Left only<small>checks the left and right channels aren't swapped</small></span></div>
@@ -42,7 +42,8 @@
       <div class="btn btn-update" tabindex="0" data-tab="more" data-action="update" id="upd-row" style="display:none"><span><span id="upd-title">Update available</span><small id="upd-sub"></small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="update" id="updates-row"><span>Updates<small id="update-hint">checks for a newer USB Audio when the app opens</small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="help"><span>Help and report<small>a short report to paste when asking for help</small></span></div>
-      <div class="btn" tabindex="0" data-tab="more" data-action="lang"><span>Language<small id="lang-hint">English</small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="lang"><span>Language<small id="lang-hint"></small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="licenses"><span>Licenses<small>USB Audio's and TweetNaCl's</small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="about"><span>About<small>MIT License, by OhMyBahGosh</small></span></div>
       </div>
       <div class="rail" id="rail"><i class="rail-cap up"></i><b class="rail-thumb" id="rail-thumb"></b><i class="rail-cap down"></i></div>
@@ -67,6 +68,7 @@
   </div>
 </div>
 
+<script src="i18n.js"></script>
 <script src="whatsnew.js"></script>
 <script src="app.js"></script>
 </body>

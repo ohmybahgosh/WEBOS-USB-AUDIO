@@ -18,6 +18,8 @@ var TVS = {
     plugged: tv({ device: { present: true, card: '2', name: 'Schiit Modi+', channels: '2', rates: '44100, 48000, 96000, 192000', playing: false } }),
     shared: tv({ owners: ['org.ohmybahgosh.usbaudio', 'app.tivibro.tv'], soundOutput: 'usb_speaker', usbOutput: true, device: headset }),
     flex: tv({ state: 'lg', flagStock: true, owners: [], added: false, hook: false, lastApply: { time: 0, result: '' } }),
+    // A G4 on webOS 26: LG's own USB audio module, not loaded until "on"
+    module: tv({ state: 'off', flagLive: false, owners: [], added: false, hook: false, kernel: 'module', lastApply: { time: 0, result: '' }, webos: '11.0.1', firmware: '03.10.05' }),
     unavailable: tv({ state: 'unavailable', supported: false, fails: ['audiod'], flagLive: false, owners: [], hook: false, lastApply: { time: 0, result: '' }, webos: '6.4.0' })
 };
 var REPORT = 'USB Audio 1.0.0 report, 2026-11-28 17:02:11\nModel: OLED65C2PUA\nwebOS: 10.3.1  firmware: 33.31.68  chip: o22  kernel: 5.4.268-329.ptl4tv.5\nnode: v16.20.2\n\nUSB sound: On\nTurned on by: org.ohmybahgosh.usbaudio\nUSB device: USB Audio Device (card 2, 2 channels, 48000 Hz, playing)\nSound Out: usb_speaker\nLast start: Sat Nov 28 15:01:02 2026: on (saved copy: cleaned)\n';

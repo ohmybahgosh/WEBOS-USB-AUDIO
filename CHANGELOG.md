@@ -2,7 +2,7 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
-## [1.0.0] - unreleased
+## [1.0.0] - 2026-11-29
 
 ### Added
 
@@ -13,3 +13,5 @@ Every change that matters to someone using USB Audio, newest first.  The format 
 - **Test sound.**  A 3 second tone, both sides, left only or right only.
 - **Works alongside TiviBro**, which can turn on the same switch: neither turns it off while the other still uses it.
 - **Updates itself** from signed releases, with what's new before and after.
+- **In English, Español and Русский.**  The app follows the TV's menu language, or the one you pick in More > Language.
+- **Help on your phone.**  Help and report makes a short report and shows a QR code to the project's GitHub Discussions.

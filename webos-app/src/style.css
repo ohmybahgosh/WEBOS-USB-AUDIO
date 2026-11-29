@@ -266,4 +266,8 @@ footer { bottom: 44px; left: 100px; right: 100px; font-size: 26px; }
 .path { font-family: "DejaVu Sans Mono", monospace; color: #ece9f3; background: #0a0811; border: 1px solid rgba(167, 139, 250, .2); border-radius: 14px; padding: 18px 24px; margin: 8px 0 22px; font-size: 32px; line-height: 1.5; }
 .path b { color: #a78bfa; font-weight: 700; }
 .path i { color: #878196; font-style: normal; margin: 0 10px; }
-.qr { float: right; margin: 0 0 12px 34px; background: #fff; padding: 14px; border-radius: 12px; }
+
+/* Help: a QR code to the project's Discussions, beside its address */
+.qr { display: -webkit-box; display: flex; -webkit-box-align: center; align-items: center; margin: 4px 0 14px; }
+.qr img { width: 200px; height: 200px; background: #fff; border-radius: 12px; padding: 10px; margin-right: 30px; -webkit-box-flex: 0; flex: none; }
+.qr small { display: block; color: #a78bfa; font-size: .8em; margin-top: 8px; }

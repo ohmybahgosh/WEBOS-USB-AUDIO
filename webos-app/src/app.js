@@ -18,6 +18,8 @@
     var appDir = decodeURIComponent(window.location.pathname).replace(/\/[^\/]*$/, '');
     var SCRIPT = appDir + '/assets/usb-audio.sh';
     var REPO = 'github.com/ohmybahgosh/WEBOS-USB-AUDIO';
+    // The help QR code (help-qr.svg, made by scripts/make-qr.py) points here
+    var HELP_URL = 'https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/discussions';
     var TABS = ['sound', 'test', 'more'];
 
     var state = null;
@@ -195,6 +197,10 @@
         if (on && d.present && !s.usbOutput) { tips.push(['tip', T('Greyed out in LG\'s menu?  It was plugged in before USB sound was on: unplug it and plug it in again, or use it now from here.')]); }
         if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself, soundbar included.')]); }
         if (s.state === 'off') { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
+        if (s.state === 'off' && s.kernel === 'module') { tips.push(['tip', T('On this TV the USB audio driver is LG\'s own module.  Turning USB sound on loads it.')]); }
+        // LG's release numbers: 10.x is webOS 25, 11.x is webOS 26
+        var rel = parseInt(s.webos, 10);
+        if (rel >= 11 && s.state !== 'unavailable') { tips.push(['', T('webOS {v} is newer than the TVs USB Audio has been tried on.  Its firmware has everything it needs.  Worked or not, a TV report on GitHub helps.', { v: rel + 15 })]); }
         $('findings').innerHTML = tips.map(function (t) { return '<li class="' + t[0] + '">' + esc(t[1]) + '</li>'; }).join('');
         $('status').className = 'card' + (tips.length + (f.match(/<tr>/g) || []).length > 7 ? ' compact' : '');
 
@@ -372,17 +378,33 @@
                 busy = false;
                 message(T('Help and report'),
                     p(esc(T('The start of the report is below.  Over SSH, the whole report: sh /var/lib/webosbrew/usb-audio/usb-audio.sh report'))) +
-                    pre((out || '').split('\n').slice(0, 14).join('\n')));
+                    pre((out || '').split('\n').slice(0, 8).join('\n')) +
+                    '<div class="qr"><img src="help-qr.svg" alt=""><span>' + esc(T('Scan for help on your phone: ask in GitHub Discussions, and paste the report there.')) +
+                    '<small>' + esc(HELP_URL.replace(/^https:\/\//, '')) + '</small></span></div>' +
+                    p('<span class="dim">' + esc(T('The report stays in English, so anyone can read it on GitHub.')) + '</span>'));
             });
         },
+        // Auto (the TV's menu language), then each language in turn
         lang: function () {
-            message(T('Language'), p(esc(T('English, Español and Русский.  The TV\'s menu language is used unless you pick one here.'))));
+            if (I18N && I18N.next()) {
+                try { window.sessionStorage.setItem('ua.focus', 'lang'); } catch (e) { /* not kept */ }
+                window.location.reload();
+            }
+        },
+        licenses: function () {
+            message(T('Licenses'),
+                p('<b>USB Audio</b>') +
+                p(esc(T('MIT License.  Copyright (c) 2026 OhMyBahGosh.  The full license is in the app\'s LICENSE file and on GitHub.'))) +
+                p('<b>TweetNaCl-js 1.0.3</b>') +
+                p(esc(T('Public domain (the Unlicense).  It checks an update\'s signature before the app installs it.'))) +
+                p('<span class="dim">' + esc(T('Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.')) + '</span>'));
         },
         about: function () {
             message(T('About USB Audio'),
                 p(esc(T('USB Audio {v} turns on LG\'s hidden USB sound output on rooted LG TVs.', { v: (state && state.version) || '' }))) +
                 p(esc(T('MIT License, by OhMyBahGosh.  {repo}', { repo: REPO }))) +
-                p(esc(T('Thanks to Glasshouse for documenting where LG keeps the switch.'))));
+                p(esc(T('Thanks to Glasshouse for documenting where LG keeps the switch.'))) +
+                p('<span class="dim">' + esc(T('Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.')) + '</span>'));
         }
     };
 
@@ -628,7 +650,19 @@
     }
     fitScreen();
     window.addEventListener('resize', fitScreen);
+    if (I18N) { I18N.translatePage(document.body); }
+    $('lang-hint').textContent = I18N ? I18N.label() : 'English';
+    $('where-hint').textContent = T('Settings > Sound > Sound Out > Use Wired Speaker');
     fitRows();
+    // Back on the Language row after picking one (the page reloads)
+    try {
+        if (window.sessionStorage.getItem('ua.focus') === 'lang') {
+            window.sessionStorage.removeItem('ua.focus');
+            tab = 'more';
+            fitRows();
+            current = buttons().indexOf(document.querySelector('[data-action="lang"]'));
+        }
+    } catch (e) { /* first row */ }
     focusCurrent();
     refresh(function () {
         updateHint();

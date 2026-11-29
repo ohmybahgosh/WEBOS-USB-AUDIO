@@ -19,8 +19,9 @@ Security problems go privately, see [SECURITY.md](SECURITY.md).  Questions and i
 
 ```sh
 sh tests/run.sh busybox          # the script against a fake TV (also dash and bash)
-shellcheck -s sh usb-audio.sh tests/run.sh tests/fakebin/* webos-app/build.sh
-node tests/check-signing.js      # release signatures, and no private key in the repository
+shellcheck -s sh usb-audio.sh tests/run.sh webos-app/build.sh
+node tests/check-i18n.js         # every app text in every language
+sh webos-app/build.sh --no-package && node tests/check-signing.js .cache/tweetnacl-1.0.3-nacl-fast.min.js
 sh webos-app/build.sh            # the IPK (needs ares-package from @webos-tools/cli)
 ```
 
@@ -40,6 +41,12 @@ Ground rules:
 AI-assisted pull requests are welcome, held to the same standard as the rest of this project (it was built with AI coding agents too): say in the pull request that AI was used, make sure you understand and have reviewed every change, and test it on a real TV.  Coding agents read [AGENTS.md](AGENTS.md) by themselves.
 
 Open a pull request against `main`; the template lists what to check.
+
+## Translations
+
+The app's text is in `webos-app/src/i18n.js`: one block per language, keyed by the English text, and a `*Script` list that translates the script's messages after an action.  To add a language, copy the `es` block and `esScript`, translate them, and add the language to `NAMES`, `DICTS` and `SCRIPTS`.  The changelog's languages are `docs/changelog.<lang>.md`, with the same items as `CHANGELOG.md`.  `node tests/check-i18n.js` lists anything missing.
+
+Keep `{placeholders}` as they are, two spaces between sentences, and LG's menu names (Sound Out, Use Wired Speaker, USB Device) the way LG's menu shows them in that language.  A translation fix from someone whose TV is set to that language is especially welcome.
 
 ## Releases
 
