@@ -1,4 +1,4 @@
-name: Notify ohmybahgosh.dev
+name: Notify ohmybahgosh.dev and TiviBro
 
 # Tells ohmybahgosh.dev about a new release right away, so the project page and
 # the Homebrew Channel repo (https://ohmybahgosh.dev/repo) update within minutes.
@@ -34,3 +34,20 @@ jobs:
             -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
             -d "{\"event_type\":\"release\",\"client_payload\":{\"repo\":\"$REPO\",\"tag\":\"$TAG\"}}"
           echo "Notified ohmybahgosh.dev about $REPO $TAG"
+      # TiviBro ships the same usb-audio.sh and ua.js.  Its "USB Audio's files" workflow takes them from
+      # this release after checking their signatures (docs/tivibro-sync/), and also checks once a day.
+      - name: Send repository_dispatch to TiviBro
+        if: github.event_name != 'release' || github.event.action == 'published'
+        env:
+          TOKEN: ${{ secrets.TIVIBRO_DISPATCH_TOKEN || secrets.SITE_DISPATCH_TOKEN }}
+          TAG: ${{ github.event.release.tag_name || github.event.workflow_run.head_branch || github.ref_name }}
+        run: |
+          if [ -z "$TOKEN" ]; then
+            echo "::notice::No token; TiviBro picks this release up on its daily check."
+            exit 0
+          fi
+          curl -fsS -X POST https://api.github.com/repos/ohmybahgosh/TiviBro/dispatches \
+            -H "Authorization: Bearer $TOKEN" -H "Accept: application/vnd.github+json" \
+            -d "{\"event_type\":\"usb-audio-release\",\"client_payload\":{\"tag\":\"$TAG\"}}" \
+            || echo "::warning::Couldn't reach TiviBro; it picks this release up on its daily check."
+          echo "Told TiviBro about $TAG"

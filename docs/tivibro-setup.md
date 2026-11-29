@@ -6,17 +6,32 @@ This is the TiviBro side of the shared switch.  The full contract is in [shared-
 
 TiviBro's app id is `app.tivibro.tv` (its `app/appinfo.json`), and USB Audio already knows it: `SHARERS` in `usb-audio.sh` and the label in `webos-app/src/app.js`.  If the id ever changes, both change in USB Audio first, and a new `usb-audio.sh` goes out before TiviBro ships the change.
 
-## 2. Ship two files
+## 2. Ship two files, kept up to date by themselves
 
-Copy these from the USB Audio release, unchanged, into TiviBro's `assets/`:
+TiviBro ships these two files from the USB Audio release, unchanged, in its `app/assets/`:
 
 ```
-assets/usb-audio.sh
-assets/ua.js
+app/assets/usb-audio.sh
+app/assets/ua.js
 ```
 
-- Keep them side by side.  The script finds `ua.js` next to itself, and the "newest copy wins" check skips an `assets/usb-audio.sh` without a `ua.js` beside it.
-- Don't edit them.  A fix goes into USB Audio first, then TiviBro takes that exact file.  The `VERSION` line (now `1.0.2`) is what decides which copy the startup hook runs.
+Nobody copies them by hand.  Set this up once in TiviBro:
+
+1. Copy [tivibro-sync/usb-audio-sync.sh](tivibro-sync/usb-audio-sync.sh) to TiviBro's `scripts/usb-audio-sync.sh`.
+2. Copy [tivibro-sync/usb-audio-sync.yml](tivibro-sync/usb-audio-sync.yml) to TiviBro's `.github/workflows/usb-audio-sync.yml`.
+3. Run the workflow once (Actions > USB Audio's files > Run workflow), or `sh scripts/usb-audio-sync.sh` locally (needs `gh` and `minisign`).
+
+From then on:
+
+- Every USB Audio release pings TiviBro (`repository_dispatch: usb-audio-release`, sent by USB Audio's notify workflow), and the workflow also checks once a day.
+- It downloads both files from the latest release and checks each one's signature against USB Audio's release key or its backup key (the same keys as USB Audio's `SECURITY.md`).  If a signature doesn't check out, nothing changes and the run fails.
+- If they differ from TiviBro's copies, it commits the new ones to TiviBro's main through GitHub's API, so the commit is Verified.  TiviBro's next release ships them.
+
+Rules that still apply:
+
+- Keep the two files side by side.  The script finds `ua.js` next to itself, and the "newest copy wins" check skips an `assets/usb-audio.sh` without a `ua.js` beside it.
+- Don't edit them in TiviBro.  A fix goes into USB Audio, and the sync brings it over.  The `VERSION` line is what decides which copy the startup hook runs.
+- Keep them unminified in the IPK (TiviBro's `scripts/ipk-keep.js`), so they stay byte for byte the same as USB Audio's.
 - Don't ship `update.js`.  The `update-*` commands are USB Audio's own updater and TiviBro never calls them.
 
 ## 3. Run it through the Homebrew Channel
@@ -89,7 +104,7 @@ Nothing to do.  webOS runs nothing on uninstall, so at the next start the hook s
 - Write to `owners`, `added`, `prev-output`, the hook or configd's files directly.  Always go through the script.
 - Switch Sound Out by itself (on start, on play, or when a device is plugged in).  Only LG does that.
 - Remove the startup hook or the shared folder on its own "off".
-- Ship an older `usb-audio.sh` than the one USB Audio has out.  It won't break anything (an older copy never replaces a newer one), but the TiviBro copy won't be used.
+- Turn off the sync workflow.  An older `usb-audio.sh` won't break anything (an older copy never replaces a newer one), but TiviBro's copy won't be used.
 
 ## 9. Check it before release
 
