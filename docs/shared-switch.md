@@ -44,3 +44,5 @@ USB Audio's own app passes no `--owner` (run from its own folder, it's `org.ohmy
 ## Versions
 
 Both apps should ship the same `usb-audio.sh` version where they can.  When the script changes, it's released in USB Audio first, and TiviBro picks up that exact file.  The script's `VERSION` is what rule 4 compares.
+
+TiviBro's side, step by step: [tivibro-setup.md](tivibro-setup.md).

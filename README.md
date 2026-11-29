@@ -134,7 +134,7 @@ Three tabs, sized for a big screen and the remote:
 
 - **Sound:** **USB sound** (the switch), **Use the USB device now** (when one is plugged in but isn't the output), **Where to find it** and **What works**.
 - **Test:** **Test sound**, **Left only**, **Right only** and **Device details** (the name, formats, rates and channels the TV sees).
-- **More:** **Updates**, **Help and report** (a short report to paste into an issue), **Language** and **About**.
+- **More:** **Updates**, **Help and report** (a short report, and a QR code to the project's Discussions on your phone), **Language**, **Licenses** and **About**.
 
 The left side always shows where the TV's sound goes, the USB device plugged in, whether it's on at every start, and who turned it on.
 
@@ -144,7 +144,7 @@ The left side always shows where the TV's sound goes, the USB device plugged in,
 
 <p><img src="assets/screenshots/tv-test.png" width="49%" alt="The Test tab: Test sound, Left only, Right only, Device details"> <img src="assets/screenshots/tv-tested.png" width="49%" alt="Did you hear it?  A 3 second tone played through USB Device"></p>
 
-<p><img src="assets/screenshots/tv-more.png" width="49%" alt="The More tab: Updates (up to date), Help and report, Language, About"> <img src="assets/screenshots/tv-help.png" width="49%" alt="Help and report: the start of the report, with the TV's model, versions and the USB device"></p>
+<p><img src="assets/screenshots/tv-more.png" width="49%" alt="The More tab: Updates (up to date), Help and report, Language, Licenses, About"> <img src="assets/screenshots/tv-help.png" width="49%" alt="Help and report: the start of the report, with the TV's model, versions and the USB device, and a QR code to GitHub Discussions"></p>
 
 ### Updates
 
@@ -182,7 +182,7 @@ The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmwa
 - **Uninstalling either one is safe.**  At the next start, a removed app's claim is dropped.  When nobody's left, USB sound turns off.
 - **The newest script wins.**  Both apps carry the same script, and the startup hook always runs the newest version either one has.
 
-[docs/shared-switch.md](docs/shared-switch.md) has the details, for anyone building another app that shares it.
+[docs/shared-switch.md](docs/shared-switch.md) has the details, for anyone building another app that shares it, and [docs/tivibro-setup.md](docs/tivibro-setup.md) is the checklist for TiviBro's side.
 
 <p><img src="assets/screenshots/tv-shared.png" width="49%" alt="Turned on by USB Audio and TiviBro"> <img src="assets/screenshots/tv-confirm-off.png" width="49%" alt="Turn USB sound off?  TiviBro also uses it, so it stays on until TiviBro turns it off too"></p>
 
@@ -269,7 +269,9 @@ The [wiki's troubleshooting page](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO
 
 ## Languages
 
-English for now, with Russian and Spanish on the way, like LG-USB-2-ETH0 and FW Block.
+The app speaks English, Español and Русский.  It follows the TV's menu language, or the one you pick in **More > Language**.  The changelog is in [Русский](docs/changelog.ru.md) and [Español](docs/changelog.es.md) too, and What's new after an update shows in the app's language.
+
+A translation, or a fix to one, is welcome: LG's own menu names (Sound Out, Use Wired Speaker, USB Device) should read the way LG's menu does in that language.  See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Development
 
@@ -277,10 +279,13 @@ The script is POSIX `sh` for busybox, with a small ES5 Node.js helper (`ua.js`) 
 
 ```sh
 sh tests/run.sh busybox                 # the script against a fake TV (also dash and bash)
-node tests/check-signing.js             # release signatures, and no private key in the repository
+node tests/check-i18n.js                # every app text in every language
+node tests/check-signing.js .cache/tweetnacl-1.0.3-nacl-fast.min.js   # release signatures, after a build
 sh webos-app/build.sh                   # the IPK (needs ares-package from @webos-tools/cli)
-python3 scripts/screenshots/shoot.py    # the TV screens in a browser (Playwright)
+python3 scripts/screenshots/shoot.py    # the TV screens in a browser (Playwright; UA_LANG=ru or es)
 ```
+
+Working with an AI assistant?  [docs/ai/GUIDE.md](docs/ai/GUIDE.md) is written for it, and `sh scripts/ai-context.sh` builds one file with the guide and every function in the script.  Each release has it attached too.
 
 ## Help and contributing
 
