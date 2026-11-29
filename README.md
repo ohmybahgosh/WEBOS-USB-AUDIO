@@ -1,0 +1,307 @@
+<div align="center">
+
+# WEBOS-USB-AUDIO
+
+**USB headsets, speakers and DACs on your rooted LG TV, through LG's own hidden sound output.**
+
+[![CI](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/actions/workflows/ci.yml/badge.svg)](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ohmybahgosh/WEBOS-USB-AUDIO?color=a78bfa)](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases/latest)
+[![webOS](https://img.shields.io/badge/webOS-22%20to%2026-a78bfa)](#which-tvs)
+[![Homebrew Channel](https://img.shields.io/badge/Homebrew%20Channel-ohmybahgosh.dev%2Frepo-a78bfa)](#install)
+[![Signed releases](https://img.shields.io/badge/releases-signed-3ef08f)](SECURITY.md#signed-releases)
+[![POSIX sh](https://img.shields.io/badge/POSIX-sh-89e051)](usb-audio.sh)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+
+<img src="assets/screenshots/tv-playing.png" width="100%" alt="USB Audio on a TV: Sound goes to USB.  Sound Out is USB Device, the USB Audio Device plugged in at 48 kHz stereo, turned on at every start.  On the right, the Sound tab with the USB sound switch on." />
+
+**[Install](#install)** · **[Where it shows up](#where-it-shows-up)** · **[What works](#what-works)** · **[Which TVs](#which-tvs)** · **[FAQ](#faq)**
+
+</div>
+
+LG built a complete USB sound output into webOS: plug in a USB headset, USB speaker or USB DAC, and the TV plays through it, with its own entry in LG's Sound Out menu, automatic switching, volume buttons and lip sync.  Then LG switched it off on every TV except the 42" OLED Flex.
+
+**USB Audio** switches it back on.  It's one switch in a TV app you run with the remote, through the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel), with the same script underneath for SSH.  Nothing is installed or replaced: it's LG's own feature, from LG's own menu, turned on the way LG turns it on for the OLED Flex.
+
+> [!IMPORTANT]
+> **What you get, all of it LG's:**
+>
+> | | |
+> |---|---|
+> | **USB Device** in LG's menu | Settings > Sound > Sound Out > Use Wired Speaker > **USB Device**, with LG's own help text |
+> | Switches by itself | Plug a device in and the TV's sound goes to it.  Unplug it and the sound goes back to what you had before, soundbar included |
+> | Every app and input | YouTube, Netflix, live TV, HDMI inputs: the TV decodes everything, then sends it over USB |
+> | Volume and lip sync | The remote's volume works, a headset's own volume and mute buttons work, and LG keeps the picture and sound in sync |
+> | Undo in one press | Turn it off and the sound goes back to your previous output first, then the TV is back to stock |
+
+> [!NOTE]
+> **Tested on one TV so far.**  It runs on a real LG C2 with webOS 25 and passes its tests against a fake TV under the TV's own shell.  LG's own firmware says many more TVs have the same output ([Which TVs](#which-tvs)), but they haven't been tried yet.  If you try it, a [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not.
+
+<details>
+<summary><b>How this is built: AI-assisted, tested on a real TV</b></summary>
+
+<br>
+
+I, [OhMyBahGosh](https://github.com/ohmybahgosh), build USB Audio with AI coding agents (Claude), directed, reviewed and tested by me.  AI writes a lot of the code here; I decide what it does, check how it does it, and nothing ships until it's run on a real TV (an LG C2 on webOS 25).
+
+The findings that shaped it came from LG's own firmware and that real-TV testing: the gate in LG's sound daemon, the OLED Flex being the only TV LG turns it on for, LG's settings service saving the change forever unless it's cleaned up, `luna-send` quietly eating the script's input, and LG picking plain TV Speaker after an unplug instead of the soundbar you had.  [How we checked](docs/firmware-audit.md) has the firmware survey, and the [changelog](CHANGELOG.md) has the rest.
+
+- **Tests on every push:** the script runs against a fake TV (its own settings service, sound settings, sound cards and saved settings file) under busybox `sh` (the TV's shell), dash and bash, along with ShellCheck, the release signing checks and a build of the TV app.
+- **Signed releases:** an update only installs if its release is signed with the project's key ([SECURITY.md](SECURITY.md#signed-releases)).  The Homebrew Channel checks the download's SHA-256 too.
+- **Hard to break the TV:** no system partition is written, no service is restarted, nothing playing stops, and turning it off or uninstalling leaves a stock TV.
+
+Commits list me as the author and Claude as the committer, which is why they show as Verified.  Found a problem?  See [SECURITY.md](SECURITY.md) or open an issue.
+
+</details>
+
+## Standout features
+
+- **LG's own output, not a workaround.**  No capture-and-replay, no driver, no extra player.  The TV treats a USB device like its optical or HDMI(ARC) output, in its own menu.  [Where it shows up](#where-it-shows-up)
+- **One switch, and it's done.**  **USB sound** turns it on now and at every start.  Plug a device in and LG switches to it.  [The TV app](#the-tv-app)
+- **Your soundbar comes back.**  After an unplug, LG sometimes picks plain TV Speaker.  USB Audio notices within the second and puts back the output you had, HDMI(ARC) soundbar included.
+- **Nothing stays behind.**  It adds one name to LG's list of features through LG's own settings service at every start, and cleans the saved copy LG would keep forever.  A start without USB Audio, or after uninstalling, is a stock TV.  [Is it safe?](#is-it-safe)
+- **Test sound, left and right.**  A 3 second tone through both sides, the left only or the right only, so you know the device works and isn't swapped.
+- **Plays well with TiviBro.**  [TiviBro](https://github.com/ohmybahgosh/TiviBro) is getting the same switch, and neither app turns it off while the other still uses it.  [With TiviBro](#with-tivibro)
+- **Signed updates from the app.**  **Updates** installs a new version through the Homebrew Channel, but only a release signed with the project's key.  [Updates](#updates)
+
+## Contents
+
+- [Install](#install)
+- [Where it shows up](#where-it-shows-up)
+- [What works](#what-works)
+- [The TV app](#the-tv-app): [updates](#updates)
+- [Which TVs](#which-tvs)
+- [With TiviBro](#with-tivibro)
+- [Is it safe?](#is-it-safe)
+- [Turning it off and uninstalling](#turning-it-off-and-uninstalling)
+- [Over SSH](#over-ssh)
+- [FAQ](#faq) and [troubleshooting](#troubleshooting)
+- [Development](#development), [help and contributing](#help-and-contributing), [thanks](#thanks), [license](#license)
+
+There's also a [wiki](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/wiki) with step-by-step pages.
+
+## Install
+
+You need a rooted LG webOS TV with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) ([RootMyTV](https://rootmy.tv), [faultmanager-autoroot](https://github.com/throwaway96/faultmanager-autoroot), DejaVuln and the rest).  Not rooted yet?  Check your firmware at [CanI.RootMy.TV](https://cani.rootmy.tv/).  On webOS 26, use the Homebrew Channel 0.8.0 or later.
+
+**From the Homebrew Channel (easiest):**
+
+1. Open the Homebrew Channel, then **Settings**, then **Add repository**, and enter `https://ohmybahgosh.dev/repo`.
+2. Back in the app list, install **USB Audio**.
+3. Open it and turn on **USB sound**.  Then plug in your USB headset, speaker or DAC.
+
+**Or install the IPK yourself:** download `org.ohmybahgosh.usbaudio_*_all.ipk` from the [latest release](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases/latest) and install it with [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop) or `ares-install`.  Every release file is signed ([how to check](SECURITY.md#signed-releases)).
+
+**Over SSH, without the app:**
+
+```sh
+wget -O /tmp/usb-audio.sh https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases/latest/download/usb-audio.sh
+wget -O /tmp/ua.js https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases/latest/download/ua.js
+sh /tmp/usb-audio.sh check   # would it work on this TV?  (changes nothing)
+sh /tmp/usb-audio.sh on      # turn on now and at every start
+```
+
+> [!TIP]
+> **Plugged the device in before turning USB sound on?**  LG shows **USB Device** greyed out until the device is plugged in again.  Unplug it and plug it back in, or choose **Use the USB device now** in the app.
+
+## Where it shows up
+
+Once USB sound is on, LG's own menu has it: **Settings > Sound > Sound Out > Use Wired Speaker > USB Device**, next to Optical Out Device and HDMI(ARC) Device.  LG's help text there reads: "Enjoy TV sound through USB headset and USB speaker.  It may not work properly depending on the connected device because of compatibility issues."
+
+<p><img src="assets/screenshots/lg-menu.png" width="34%" alt="LG's Use Wired Speaker menu on a C2: Optical Out Device, HDMI(ARC) Device, and USB Device, selected"> <img src="assets/screenshots/tv-where.png" width="64%" alt="USB Audio's Where to find it: Settings, Sound, Sound Out, Use Wired Speaker, USB Device, with LG's help text and how switching works"></p>
+
+From then on it's LG's feature, working the way LG made it:
+
+- **Plug a device in:** the TV's sound goes to it, and LG shows "Sound Out Settings will be changed automatically."
+- **Unplug it:** the sound goes back to what you had before.  LG sometimes picks plain TV Speaker instead of your soundbar; USB Audio puts your output back within the second.
+- **Pick it by hand** in LG's menu or Quick Settings, like any other output.
+
+## What works
+
+| | |
+|---|---|
+| **Devices** | USB headsets, USB speakers, USB sound cards and USB DACs that work on a computer without a driver (USB Audio Class).  Most do |
+| **Sound** | Every app and input.  The TV decodes Dolby Digital, Dolby Digital Plus, AAC, MP3, Opus, FLAC and the rest, then sends plain PCM over USB |
+| **Format** | 48 kHz stereo on the tested headset.  A stereo device gets the TV's mix folded to stereo |
+| **Volume** | The remote's volume, and a headset's own volume and mute buttons (the TV sees them as a remote too) |
+| **Lip sync** | LG's own, as on its other outputs |
+| **Not on this output** | Sound Mode and the equalizer (LG shows "Not Supported", the same as on the OLED Flex), Dolby passthrough, and the headset's microphone |
+
+Not tried yet: whether a multichannel USB sound card gets the TV's surround mix, and whether a 96 or 192 kHz DAC gets more than 48 kHz.  If you have one, a [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) would answer it.
+
+## The TV app
+
+Three tabs, sized for a big screen and the remote:
+
+- **Sound:** **USB sound** (the switch), **Use the USB device now** (when one is plugged in but isn't the output), **Where to find it** and **What works**.
+- **Test:** **Test sound**, **Left only**, **Right only** and **Device details** (the name, formats, rates and channels the TV sees).
+- **More:** **Updates**, **Help and report** (a short report to paste into an issue), **Language** and **About**.
+
+The left side always shows where the TV's sound goes, the USB device plugged in, whether it's on at every start, and who turned it on.
+
+<p><img src="assets/screenshots/tv-on.png" width="49%" alt="USB sound is on, nothing plugged in yet: plug in a USB headset, speaker or DAC and the TV switches to it by itself"> <img src="assets/screenshots/tv-plugged.png" width="49%" alt="A device plugged in that isn't the output yet: Use the USB device now, and the tip for a device greyed out in LG's menu"></p>
+
+<p><img src="assets/screenshots/tv-confirm-on.png" width="49%" alt="Turn USB sound on?  It switches on LG's own output, nothing is installed or replaced, and how to undo it"> <img src="assets/screenshots/tv-off.png" width="49%" alt="USB sound is off: this TV has LG's USB sound output, switched off"></p>
+
+<p><img src="assets/screenshots/tv-test.png" width="49%" alt="The Test tab: Test sound, Left only, Right only, Device details"> <img src="assets/screenshots/tv-tested.png" width="49%" alt="Did you hear it?  A 3 second tone played through USB Device"></p>
+
+<p><img src="assets/screenshots/tv-more.png" width="49%" alt="The More tab: Updates (up to date), Help and report, Language, About"> <img src="assets/screenshots/tv-help.png" width="49%" alt="Help and report: the start of the report, with the TV's model, versions and the USB device"></p>
+
+### Updates
+
+Each time it opens, the app asks GitHub for a newer release, and **Updates** in the More tab says whether there is one.  When there is, an **Update to v…** row appears at the top of the More tab and the tab gets a dot.  Choose it to see what's new, then OK: the Homebrew Channel downloads and installs it, and the app opens again by itself to show what changed.  USB sound stays as it is the whole time.
+
+Only a release signed with the project's release key (or its backup key) is accepted, only from this project's own release address, and the Homebrew Channel checks the download's SHA-256 before it installs.  That check is the only network request USB Audio makes, and only when the app is open.
+
+<p><img src="assets/screenshots/tv-update.png" width="49%" alt="A newer release: Update to v1.1.0 at the top of the More tab"> <img src="assets/screenshots/tv-whatsnew.png" width="49%" alt="Updated to v1.0.0: what's new, shown once after an update"></p>
+
+## Which TVs
+
+USB Audio checks before it changes anything, and only turns on where all four parts are there: LG's sound daemon knows the USB output, its config has the `usb_speaker` output, the kernel has a USB audio driver (built in, or LG's own module, which it loads), and LG's settings service answers.  Where one is missing, the app says **Not available on this TV** and why, and changes nothing.
+
+We read LG's own firmware to see which TVs have the output:
+
+| | webOS | TVs | |
+|---|---|---|---|
+| **Tested** | webOS 25 | 2022 C2 (OLED65C2PUA), firmware 33.31.68 | Works |
+| **Should work** | webOS 22, 23, 24, 25 and 26 | 2022 and newer, OLED and LCD | Every firmware we read has the output, the gate and the driver |
+| **Won't work** | webOS 4, 5 and 6 | 2018 to 2021 | The output isn't in their firmware.  The app says so and changes nothing |
+| **Already on** | | 42" OLED Flex (LX3Q) | LG turns it on itself.  USB Audio has nothing to change |
+
+We read 27 firmware files, from a 2018 OLED to the 2026 OLEDs and LCDs.  The output appeared with webOS 22 and is in every firmware since, launch firmware and webOS upgrades alike, including webOS 26.  Every LG kernel we have (99 of them) has the USB audio driver: built in on most chips, and LG's own module on a few (the G4 on webOS 26, UR-series LCDs), which USB Audio loads.
+
+The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmware-audit.md).  Tried it on another TV?  A [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not.
+
+<p><img src="assets/screenshots/tv-unavailable.png" width="49%" alt="Not available on this TV: this TV's sound daemon doesn't have LG's USB sound output"> <img src="assets/screenshots/tv-flex.png" width="49%" alt="On an OLED Flex: LG turns it on for this TV already, so USB Audio has nothing to change"></p>
+
+## With TiviBro
+
+[TiviBro](https://github.com/ohmybahgosh/TiviBro), the IPTV player, is getting a USB sound switch of its own.  It's the same switch on the TV, so the two apps share it:
+
+- **Either one can turn it on.**  The app shows who did: USB Audio, TiviBro, SSH, or more than one.
+- **Neither turns it off under the other.**  Turning it off in one app only removes that app's claim.  USB sound stays on while the other still uses it, and the app says so before you confirm.
+- **Uninstalling either one is safe.**  At the next start, a removed app's claim is dropped.  When nobody's left, USB sound turns off.
+- **The newest script wins.**  Both apps carry the same script, and the startup hook always runs the newest version either one has.
+
+[docs/shared-switch.md](docs/shared-switch.md) has the details, for anyone building another app that shares it.
+
+<p><img src="assets/screenshots/tv-shared.png" width="49%" alt="Turned on by USB Audio and TiviBro"> <img src="assets/screenshots/tv-confirm-off.png" width="49%" alt="Turn USB sound off?  TiviBro also uses it, so it stays on until TiviBro turns it off too"></p>
+
+## Is it safe?
+
+- **Nothing installed or replaced.**  No driver, no system file, no mount over LG's files.  It adds one name (`usbSoundOutput`) to the list of features LG's settings service gives every app, through LG's own `setConfigs`, keeping every other entry as it was.  That's the switch LG flips for the OLED Flex.
+- **Nothing stays saved.**  LG's settings service would save that change forever, even after a firmware update changes LG's own list.  USB Audio takes its one entry back out of the saved file right away: backed up first, checked as JSON, compared so that its entry is the only difference, and only when the saved value is exactly what it wrote.  So the name lives in memory only, and the startup hook adds it at every start.
+- **Nothing restarts and nothing playing stops.**  LG's sound daemon picks the change up live.
+- **It never switches the sound by itself.**  LG does that when you plug a device in.  USB Audio only switches when you ask (**Use the USB device now**), when it puts back your output after an unplug, and when turning off, so nobody's left in silence.
+- **It checks first.**  Where any part is missing, it changes nothing, and LG's own list is never touched on a TV where LG already turns it on.
+- **No network requests,** except the update check from the app, against a signed release.  It opens no ports and sends nothing about you or your TV anywhere.
+- **Tested on every push** against a fake TV under busybox `sh`, dash and bash.
+
+[SECURITY.md](SECURITY.md) lists everything it does as root.
+
+## Turning it off and uninstalling
+
+**Turn USB sound off** (the switch, or `sh usb-audio.sh off`) first moves the sound back to the output you had before (or TV Speaker), then takes the name out of LG's list, cleans the saved copy, and removes the startup hook.  Your TV is stock again, without a restart.  If TiviBro also uses it, only USB Audio's claim goes, and USB sound stays on for TiviBro.
+
+**Uninstalling:** remove it the usual way, from the Homebrew Channel or the TV's app list.  webOS doesn't let an app run anything as it's removed, so USB Audio notices at the next start: it checks that its app is really gone (twice, a few seconds apart, never while the app is updating, and only when the Homebrew Channel's own app is visible too), then turns off exactly like above.  Until that start, the device keeps working.
+
+If you turned it on over SSH without the app, run `sh usb-audio.sh off` before deleting the script.
+
+## Over SSH
+
+`usb-audio.sh` works on its own too.  It's inside the app at `/media/developer/apps/usr/palm/applications/org.ohmybahgosh.usbaudio/assets/usb-audio.sh`, and while USB sound is on, a copy lives in `/var/lib/webosbrew/usb-audio/`, so it keeps working even if the app is removed:
+
+```sh
+sh usb-audio.sh status         # on?  who turned it on?  the device, Sound Out, the last start (--json too)
+sh usb-audio.sh check          # read-only: would "on" work on this TV, and if not, why
+sh usb-audio.sh on             # turn on now and at every start
+sh usb-audio.sh off            # sound back to the previous output, then off and back to stock
+sh usb-audio.sh use            # switch the sound to the plugged-in USB device now
+sh usb-audio.sh test           # a 3 second tone (test left, test right)
+sh usb-audio.sh report         # a short report for asking for help
+sh usb-audio.sh update-check   # a newer release?  update-install gets it
+sh usb-audio.sh changes        # what changed in this version
+```
+
+Turned on over SSH, it's listed as turned on by **SSH**, and only `off` over SSH (or the app's switch) removes that claim.
+
+## FAQ
+
+**Is this LG's own feature?**
+Yes.  The output, its menu entry, its help text, the automatic switching and the lip sync are all LG's, in every LG firmware we read from webOS 22 on.  LG turns it on only for the 42" OLED Flex.  USB Audio turns it on the same way for other TVs.
+
+**Will my USB headset work?**
+If it works on a computer without installing a driver, it very likely does.  Gaming headsets with a USB dongle, USB speakers, USB sound cards and USB DACs are all USB Audio Class devices.  LG's own help text warns some devices may not work "because of compatibility issues", so test it with **Test sound**.
+
+**Why does Sound Mode say "Not Supported"?**
+That's LG's: this output has no sound modes or equalizer, the same as on the OLED Flex.  Use the device's own settings instead.
+
+**Can I use a USB headset and my soundbar at the same time?**
+No, Sound Out is one output at a time, as with LG's other outputs.  Unplugging the headset puts the soundbar back.
+
+**Does it pass Dolby Atmos or Dolby Digital through?**
+No, USB carries plain PCM.  The TV decodes everything first, so you hear every app and input, but not as a bitstream.
+
+**Does it use the headset's microphone?**
+No.  The TV sees it, but USB Audio doesn't use it.
+
+**The Quick Settings Sound Out tile says "Loading...".**
+LG's tile does that sometimes with this output.  Close Quick Settings and open it again, or use Settings > Sound > Sound Out.
+
+**Does it survive a firmware update?**
+USB Audio keeps nothing in LG's saved settings, so a firmware update starts clean.  If the update keeps root and the Homebrew Channel, the startup hook turns it on again at the next start.  It checks first, so if a new firmware ever drops the output, it says so and changes nothing.
+
+**What about Bluetooth headphones?**
+LG supports those already, under Use Wireless Speaker.  USB Audio is for wired USB devices.
+
+**Is it really free?**
+Yes.  Free and open source under the [MIT License](LICENSE), with no ads, tracking or accounts.
+
+## Troubleshooting
+
+- **"No root access" in the app:** open the Homebrew Channel once and check it says the system is rooted, then open USB Audio again.
+- **USB Device is greyed out in LG's menu:** the device was plugged in before USB sound was on.  Unplug it and plug it in again, or choose **Use the USB device now**.
+- **No sound, but it says Sound goes to USB:** turn the volume up (some devices start quiet), run **Test sound**, and try the device on a computer.  A USB hub without its own power can be too weak for some devices: plug it into the TV directly.
+- **Not available on this TV:** the app says which part is missing.  A [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) with **Help and report** helps us see why.
+- **Updates says it couldn't check:** the TV needs to reach `github.com`.  USB sound works the same without it.
+- **Want it gone completely:** turn it off, then uninstall the app.
+
+The [wiki's troubleshooting page](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/wiki/Troubleshooting) has more.
+
+## Languages
+
+English for now, with Russian and Spanish on the way, like LG-USB-2-ETH0 and FW Block.
+
+## Development
+
+The script is POSIX `sh` for busybox, with a small ES5 Node.js helper (`ua.js`) for LG's settings file; the TV app is plain ES5 JavaScript for old webOS browsers.  Everything is tested without a TV:
+
+```sh
+sh tests/run.sh busybox                 # the script against a fake TV (also dash and bash)
+node tests/check-signing.js             # release signatures, and no private key in the repository
+sh webos-app/build.sh                   # the IPK (needs ares-package from @webos-tools/cli)
+python3 scripts/screenshots/shoot.py    # the TV screens in a browser (Playwright)
+```
+
+## Help and contributing
+
+- **Stuck?**  Ask in [Discussions > Q&A](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/discussions/new?category=q-a).
+- **Something broken?**  Open a [bug report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=bug-report.yml) with the app's **Help and report**.
+- **Tried it on your TV?**  A [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not, and tell us which USB device you used.
+- **Security problem?**  Report it [privately](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/security/advisories/new).  [SECURITY.md](SECURITY.md) lists everything it does as root.
+- **Code, docs or a translation?**  See [CONTRIBUTING.md](CONTRIBUTING.md).  AI-assisted pull requests are welcome; coding agents read [AGENTS.md](AGENTS.md).
+
+## Thanks
+
+- [Glasshouse](https://github.com/rorygallagher2024/glasshouse), whose code documents the same gate in LG's settings (to hide the option where it's off).
+- The [webOS Homebrew project](https://www.webosbrew.org/) and the Homebrew Channel, which make apps like this possible, and [epk2extract](https://github.com/openlgtv/epk2extract), which made reading LG's firmware possible.
+
+## More from OhMyBahGosh
+
+- [LG-USB-2-ETH0](https://github.com/ohmybahgosh/LG-USB-2-ETH0): use a USB Ethernet adapter as the TV's wired port
+- [WEBOS-FW-BLOCK](https://github.com/ohmybahgosh/WEBOS-FW-BLOCK): block LG firmware updates and keep your root
+- [LG webOS SSH Doctor](https://github.com/ohmybahgosh/LG-WEBOS-SSH-DOCTOR): check and fix SSH on a rooted LG TV
+- [ohmybahgosh.dev](https://ohmybahgosh.dev): all the webOS projects, and a Homebrew Channel repository to install them from
+
+## License
+
+[MIT](LICENSE), Copyright (c) 2026 OhMyBahGosh.  Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.

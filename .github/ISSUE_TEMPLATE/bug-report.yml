@@ -1,0 +1,54 @@
+name: Bug report
+description: Something in USB Audio doesn't work the way it should
+title: "[Bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting it.  The quickest way to fill in the report below: in the TV app, choose **Help and report**.  It has your TV's model and versions and the USB device's name, and no IP addresses or account details.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did (which button or command), what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: tv
+    attributes:
+      label: TV model, webOS version and firmware
+      placeholder: OLED65C2PUA, webOS 25 (10.3.1), firmware 33.31.68
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: USB device
+      description: Make and model, and what it is (headset, speaker, DAC, sound card).
+      placeholder: SteelSeries Arctis 1 USB dongle, headset
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - The TV app
+        - usb-audio.sh over SSH or telnet
+        - After a restart (the startup hook)
+        - LG's own Sound Out menu
+        - After plugging in or unplugging the device
+    validations:
+      required: true
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: From **Help and report** in the app, or `sh usb-audio.sh report` on the TV.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Error messages, screenshots, or what LG's menu showed.

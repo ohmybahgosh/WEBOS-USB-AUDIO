@@ -1,0 +1,9 @@
+title: "[Idea]: "
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: The idea
+      description: What you'd like USB Audio to do, and why it would help.
+    validations:
+      required: true

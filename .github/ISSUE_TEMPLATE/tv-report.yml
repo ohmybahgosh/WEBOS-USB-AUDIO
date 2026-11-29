@@ -1,0 +1,58 @@
+name: TV report
+description: Tried USB Audio on your TV?  Tell us how it went, whether it worked or not
+title: "[TV] "
+labels: ["tv report"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks!  Every report tells everyone which TVs and USB devices work.  In the TV app, **Help and report** gives the report to paste below.
+  - type: input
+    id: tv
+    attributes:
+      label: TV model, webOS version and firmware
+      placeholder: OLED65C2PUA, webOS 25 (10.3.1), firmware 33.31.68
+    validations:
+      required: true
+  - type: dropdown
+    id: result
+    attributes:
+      label: Did it work?
+      options:
+        - "Yes: sound plays through the USB device"
+        - "Partly (say what didn't, below)"
+        - "No: it turned on, but no sound"
+        - "No: the app says Not available on this TV"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: USB device
+      description: Make and model, and what it is (headset, speaker, DAC, sound card).
+    validations:
+      required: true
+  - type: checkboxes
+    id: works
+    attributes:
+      label: What worked
+      options:
+        - label: USB Device showed up in LG's Sound Out menu
+        - label: The TV switched to it by itself when plugged in
+        - label: Unplugging went back to the previous output
+        - label: Test sound, left and right the right way round
+        - label: The remote's volume, and the device's own buttons
+        - label: Lip sync
+        - label: More than 48 kHz stereo (a multichannel card or a high-rate DAC)
+  - type: textarea
+    id: report
+    attributes:
+      label: The report
+      description: From **Help and report** in the app, or `sh usb-audio.sh report` on the TV.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else

@@ -1,0 +1,17 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or setup help
+    url: https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/discussions/new?category=q-a
+    about: Not sure what a line on the screen means, or whether your USB device should work?  Ask in Discussions > Q&A.
+  - name: Idea or feature request
+    url: https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/discussions/new?category=ideas
+    about: Ideas go to Discussions > Ideas, where they're collected until work on one starts.
+  - name: Security problem
+    url: https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/security/advisories/new
+    about: Please report security problems privately, not as a public issue.
+  - name: Rooting help
+    url: https://cani.rootmy.tv/
+    about: Check whether your TV can be rooted.  Rooting itself isn't covered here.
+  - name: webOS Homebrew project
+    url: https://www.webosbrew.org/
+    about: Homebrew Channel docs and general webOS homebrew help.

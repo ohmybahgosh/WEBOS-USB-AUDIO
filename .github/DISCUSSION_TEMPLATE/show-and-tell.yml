@@ -1,0 +1,9 @@
+title: "[Setup]: "
+body:
+  - type: textarea
+    id: setup
+    attributes:
+      label: Your setup
+      description: Your TV, your USB device, and how it's working for you.  Photos welcome.
+    validations:
+      required: true
