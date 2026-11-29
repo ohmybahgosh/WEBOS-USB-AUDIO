@@ -2,6 +2,12 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [1.0.2] - 2026-11-29
+
+### Added
+
+- **Reports from your phone.**  Help and report has two QR codes, a TV report and a bug report.  Scan one and GitHub's form opens on your phone with this TV's model, versions, USB device and report already filled in.  Nothing is sent until you post it.
+
 ## [1.0.1] - 2026-11-29
 
 ### Fixed

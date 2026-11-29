@@ -1,0 +1,37 @@
+name: Label TV reports
+
+# Puts the answer to a TV report's "Did it work?" on the issue as a label (works, partly works, no sound,
+# not available), so the reports can be filtered.  Runs again when the report is edited.  The issue's text
+# is only read, through an environment variable, never run.
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  issues: write
+
+jobs:
+  label:
+    if: contains(github.event.issue.labels.*.name, 'tv report')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Label from "Did it work?"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUM: ${{ github.event.issue.number }}
+          BODY: ${{ github.event.issue.body }}
+        run: |
+          ans=$(printf '%s\n' "$BODY" | tr -d '\r' | awk '/^### Did it work\?/ { f = 1; next } f && NF { print; exit }')
+          case "$ans" in
+            Yes*) want="works" ;;
+            Partly*) want="partly works" ;;
+            "No: it turned on"*) want="no sound" ;;
+            "No: the app says"*) want="not available" ;;
+            *) echo "No answer to Did it work? yet"; exit 0 ;;
+          esac
+          for l in "works" "partly works" "no sound" "not available"; do
+            [ "$l" = "$want" ] || gh issue edit "$NUM" -R "$REPO" --remove-label "$l" >/dev/null 2>&1 || true
+          done
+          gh issue edit "$NUM" -R "$REPO" --add-label "$want"
+          echo "Labeled: $want"

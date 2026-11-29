@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [1.0.2] - 2026-11-29
+
+### Added
+
+- **Informes desde el teléfono.**  Ayuda e informe tiene dos códigos QR, un informe del televisor y un informe de error.  Escanea uno y el formulario de GitHub se abre en tu teléfono con el modelo, las versiones, el dispositivo USB y el informe de este televisor ya puestos.  No se envía nada hasta que lo publiques.
+
 ## [1.0.1] - 2026-11-29
 
 ### Fixed

@@ -18,8 +18,12 @@
     var appDir = decodeURIComponent(window.location.pathname).replace(/\/[^\/]*$/, '');
     var SCRIPT = appDir + '/assets/usb-audio.sh';
     var REPO = 'github.com/ohmybahgosh/WEBOS-USB-AUDIO';
-    // The help QR code (help-qr.svg, made by scripts/make-qr.py) points here
+    // Questions go to Discussions.  The old static QR code (help-qr.svg, made by scripts/make-qr.py) points
+    // there too, and is shown only if qrcode.js didn't load.
     var HELP_URL = 'https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/discussions';
+    // The repo's issue forms.  A link can fill in their fields by id (tv, device, report), so a phone that scans
+    // the QR code opens the form with this TV's details already there.  Nothing is sent until the user posts it.
+    var ISSUE_NEW = 'https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new';
     var TABS = ['sound', 'test', 'more'];
 
     var state = null;
@@ -39,6 +43,26 @@
     function shq(s) { return "'" + String(s).replace(/'/g, "'\\''") + "'"; }
     function p(html) { return '<p>' + html + '</p>'; }
     function pre(s) { return '<pre>' + esc(s) + '</pre>'; }
+    // "OLED65C2PUA, webOS 25 (10.3.1), firmware 33.31.68", in English for GitHub
+    function tvLine(s, model) {
+        var rel = parseInt(s.webos, 10);
+        var w = s.webos ? 'webOS ' + (rel >= 7 ? (rel + 15) + ' (' + s.webos + ')' : s.webos) : '';
+        return [model, w, s.firmware ? 'firmware ' + s.firmware : ''].filter(function (x) { return x; }).join(', ');
+    }
+    function issueLink(template, title, fields) {
+        var q = 'template=' + template + '&title=' + encodeURIComponent(title);
+        Object.keys(fields).forEach(function (k) { if (fields[k]) { q += '&' + k + '=' + encodeURIComponent(fields[k]); } });
+        return ISSUE_NEW + '?' + q;
+    }
+    // A QR code as SVG markup (qrcode.js, MIT, Kazuhiko Arase), or '' if it isn't loaded or the link is too long
+    function qrSvg(text) {
+        try {
+            var q = window.qrcode(0, 'L');
+            q.addData(text, 'Byte');
+            q.make();
+            return q.createSvgTag(4, 0);
+        } catch (e) { return ''; }
+    }
 
     // ------------------------------------------------------------------ luna
 
@@ -376,12 +400,27 @@
             working(T('Making a report'));
             runScript('report', function (ok, out) {
                 busy = false;
+                var start = (out || '').split('\n').filter(function (l) { return l.trim(); }).slice(0, 7).join('\n');
+                var s = state || {}, d = s.device || {};
+                var model = ((start.match(/^Model: *(.*)$/m) || [])[1] || '').trim();
+                var tv = tvLine(s, model), rel = parseInt(s.webos, 10);
+                var short = [model, s.webos ? 'webOS ' + (rel >= 7 ? rel + 15 : s.webos) : ''].filter(function (x) { return x; }).join(', ');
+                var fields = { tv: tv, device: d.present ? d.name : '', report: start };
+                var works = ok ? qrSvg(issueLink('tv-report.yml', '[TV] ' + short, fields)) : '';
+                var bug = ok ? qrSvg(issueLink('bug-report.yml', '[Bug] ' + short + ': ', fields)) : '';
+                var phone = works && bug ?
+                    p(esc(T('Scan with your phone: GitHub opens the form with this TV\'s details filled in.  Nothing is sent until you post it.'))) +
+                    '<div class="qrs">' +
+                    '<div class="qr"><div class="qrimg">' + works + '</div><span><b>' + esc(T('TV report')) + '</b>' + esc(T('Tried it?  Worked or not, it tells everyone which TVs and devices work.')) + '</span></div>' +
+                    '<div class="qr"><div class="qrimg">' + bug + '</div><span><b>' + esc(T('Bug report')) + '</b>' + esc(T('Something doesn\'t work the way it should.')) + '</span></div>' +
+                    '</div>' +
+                    p('<span class="dim">' + esc(T('Questions: {url}', { url: HELP_URL.replace(/^https:\/\//, '') })) + '</span>') :
+                    '<div class="qr"><img src="help-qr.svg" alt=""><span>' + esc(T('Scan for help on your phone: ask in GitHub Discussions, and paste the report there.')) +
+                    '<small>' + esc(HELP_URL.replace(/^https:\/\//, '')) + '</small></span></div>';
                 message(T('Help and report'),
                     p(esc(T('The start of the report is below.  Over SSH, the whole report: sh /var/lib/webosbrew/usb-audio/usb-audio.sh report'))) +
-                    pre((out || '').split('\n').slice(0, 8).join('\n')) +
-                    '<div class="qr"><img src="help-qr.svg" alt=""><span>' + esc(T('Scan for help on your phone: ask in GitHub Discussions, and paste the report there.')) +
-                    '<small>' + esc(HELP_URL.replace(/^https:\/\//, '')) + '</small></span></div>' +
-                    p('<span class="dim">' + esc(T('The report stays in English, so anyone can read it on GitHub.')) + '</span>'));
+                    pre(start) + phone +
+                    (works && bug ? '' : p('<span class="dim">' + esc(T('The report stays in English, so anyone can read it on GitHub.')) + '</span>')));
             });
         },
         // Auto (the TV's menu language), then each language in turn
@@ -397,6 +436,8 @@
                 p(esc(T('MIT License.  Copyright (c) 2026 OhMyBahGosh.  The full license is in the app\'s LICENSE file and on GitHub.'))) +
                 p('<b>TweetNaCl-js 1.0.3</b>') +
                 p(esc(T('Public domain (the Unlicense).  It checks an update\'s signature before the app installs it.'))) +
+                p('<b>QR Code Generator for JavaScript 1.4.4</b>') +
+                p(esc(T('MIT License.  Copyright (c) 2009 Kazuhiko Arase.  It draws the QR codes in Help and report.'))) +
                 p('<span class="dim">' + esc(T('Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.')) + '</span>'));
         },
         about: function () {

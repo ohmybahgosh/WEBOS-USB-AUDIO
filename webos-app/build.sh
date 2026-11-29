@@ -36,6 +36,10 @@ fetch() {
 # (public domain, TweetNaCl-js)
 fetch tweetnacl 1.0.3 nacl-fast.min.js 3ec535c004aeeb225785d8e93fb33bf99f52e399bd7dfc01969b5629baea5131 tweetnacl-1.0.3-nacl-fast.min.js
 cp "$ROOT/.cache/tweetnacl-1.0.3-nacl-fast.min.js" "$DIST/assets/nacl-fast.min.js"
+# QR codes for Help and report, made on the TV with this TV's details in the link
+# (MIT, Kazuhiko Arase, QR Code Generator for JavaScript)
+fetch qrcode-generator 1.4.4 qrcode.js 18ae399f81182bc9de916e9c77b195df20cc58d6f2d55a62b085a299f1bf1780 qrcode-generator-1.4.4-qrcode.js
+cp "$ROOT/.cache/qrcode-generator-1.4.4-qrcode.js" "$DIST/qrcode.js"
 
 node -e '
 const fs = require("fs");

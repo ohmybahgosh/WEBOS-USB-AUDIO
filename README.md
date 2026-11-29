@@ -134,7 +134,7 @@ Three tabs, sized for a big screen and the remote:
 
 - **Sound:** **USB sound** (the switch), **Use the USB device now** (when one is plugged in but isn't the output), **Where to find it** and **What works**.
 - **Test:** **Test sound**, **Left only**, **Right only** and **Device details** (the name, formats, rates and channels the TV sees).
-- **More:** **Updates**, **Help and report** (a short report, and a QR code to the project's Discussions on your phone), **Language**, **Licenses** and **About**.
+- **More:** **Updates**, **Help and report** (a short report, and two QR codes that open a TV report or a bug report on your phone with this TV's details filled in), **Language**, **Licenses** and **About**.
 
 The left side always shows where the TV's sound goes, the USB device plugged in, whether it's on at every start, and who turned it on.
 
@@ -144,7 +144,7 @@ The left side always shows where the TV's sound goes, the USB device plugged in,
 
 <p><img src="assets/screenshots/tv-test.png" width="49%" alt="The Test tab: Test sound, Left only, Right only, Device details"> <img src="assets/screenshots/tv-tested.png" width="49%" alt="Did you hear it?  A 3 second tone played through USB Device"></p>
 
-<p><img src="assets/screenshots/tv-more.png" width="49%" alt="The More tab: Updates (up to date), Help and report, Language, Licenses, About"> <img src="assets/screenshots/tv-help.png" width="49%" alt="Help and report: the start of the report, with the TV's model, versions and the USB device, and a QR code to GitHub Discussions"></p>
+<p><img src="assets/screenshots/tv-more.png" width="49%" alt="The More tab: Updates (up to date), Help and report, Language, Licenses, About"> <img src="assets/screenshots/tv-help.png" width="49%" alt="Help and report: the start of the report, with the TV's model, versions and the USB device, and QR codes for a TV report and a bug report"></p>
 
 ### Updates
 
