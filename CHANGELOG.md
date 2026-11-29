@@ -2,6 +2,12 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [1.0.1] - 2026-11-29
+
+### Fixed
+
+- **Results no longer split words.**  In the app's result box, a long line now wraps between words, so "USB Device" no longer breaks across two lines.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

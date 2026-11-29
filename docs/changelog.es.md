@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [1.0.1] - 2026-11-29
+
+### Fixed
+
+- **Los resultados ya no cortan palabras.**  En el cuadro de resultados de la app, una línea larga ahora se divide entre palabras, así que "Dispositivo USB" ya no se parte en dos líneas.
+
 ## [1.0.0] - 2026-11-29
 
 ### Added

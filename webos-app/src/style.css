@@ -80,7 +80,7 @@ footer .right { margin: 0 0 0 auto; font-family: "DejaVu Sans Mono", monospace; 
 .panel-title:before { content: "> "; color: #a78bfa; }
 .panel-body { font-size: 27px; color: #d7d2e2; line-height: 1.45; }
 .panel-body p { margin: 0 0 14px; }
-.panel-body pre { white-space: pre-wrap; word-break: break-all; font-size: 22px; color: #ece9f3; background: #0a0811; border: 1px solid rgba(167, 139, 250, .15); border-radius: 12px; padding: 14px 18px; margin: 6px 0 16px; max-height: 520px; overflow: hidden; }
+.panel-body pre { white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; font-size: 22px; color: #ece9f3; background: #0a0811; border: 1px solid rgba(167, 139, 250, .15); border-radius: 12px; padding: 14px 18px; margin: 6px 0 16px; max-height: 520px; overflow: hidden; }
 .panel-hint { margin-top: 28px; color: #878196; font-size: 22px; }
 .spinner { width: 54px; height: 54px; border: 6px solid #2d2642; border-top-color: #a78bfa; border-radius: 50%; animation: spin 1s linear infinite; display: inline-block; vertical-align: middle; margin-right: 24px; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -16,7 +16,7 @@ assets/ua.js
 ```
 
 - Keep them side by side.  The script finds `ua.js` next to itself, and the "newest copy wins" check skips an `assets/usb-audio.sh` without a `ua.js` beside it.
-- Don't edit them.  A fix goes into USB Audio first, then TiviBro takes that exact file.  The `VERSION` line (now `1.0.0`) is what decides which copy the startup hook runs.
+- Don't edit them.  A fix goes into USB Audio first, then TiviBro takes that exact file.  The `VERSION` line (now `1.0.1`) is what decides which copy the startup hook runs.
 - Don't ship `update.js`.  The `update-*` commands are USB Audio's own updater and TiviBro never calls them.
 
 ## 3. Run it through the Homebrew Channel
