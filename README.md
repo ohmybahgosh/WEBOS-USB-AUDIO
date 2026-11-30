@@ -25,6 +25,19 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 > [!TIP]
 > **Not a copy of the sound.**  A couple of good webOS projects get audio out by copying it as it plays: [webos-usb-dac-audio](https://github.com/AQ999222/webos-usb-dac-audio) pipes the TV's sound to a USB DAC on Realtek-based TVs, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) streams it over Wi-Fi.  If you want the TV speakers and a DAC playing together, they're the way to go.  USB Audio works differently.  It doesn't capture or copy anything: it turns on the output LG already built, so the TV sends its sound to USB itself, with LG's menu, the remote's volume and lip sync.  That's also why it runs on the C2, where there's no copy of movie or HDMI sound to take.
 
+> [!NOTE]
+> **Why not just one `setConfigs` call?**  The quickest way to turn this on is one call that adds `usbSoundOutput` to `profile.list` with `com.webos.service.config/setConfigs`.  It works, and configd keeps it across restarts.  That's the problem:
+>
+> - **It stays after you uninstall.**  configd saves it in `/var/preferences/configd_factory_db.json`.  Remove the app, or lose root to a firmware update, and nothing is left to undo it.
+> - **It saves LG's whole list, not one flag.**  `profile.list` is a single value, so the saved copy freezes every name in it.  If a later firmware changes LG's list, the old copy quietly hides LG's changes.
+> - **Undoing it isn't clean either.**  Setting it back to `null` still leaves a trace in configd's saved file (tested on a C2).
+>
+> **What USB Audio does instead:** a startup hook adds the name in memory at each start, and the app takes its own entry back out of configd's saved file (with a backup), because configd writes its whole list to disk whenever any app saves a setting.  Remove the app and the next restart is a stock TV.  The watcher is separate: it puts your soundbar back when you unplug, since LG drops it.
+>
+> **Why not configd's `volatile` option?**  It keeps a value in memory only, and it works on LG's build (tested on a C2).  But it's the weakest layer: any app that saves `profile.list` normally overrides it, and configd can wipe it while the TV is running, which would switch USB sound off without warning.  We chose a switch that stays on until you turn it off.
+>
+> **The one edge case:** if another app saves a configd setting and root is lost before the next restart, the flag can stay saved.  If that ever happens, `sh usb-audio.sh off` or a factory reset clears it.
+
 > [!IMPORTANT]
 > **What you get, all of it LG's:**
 >
