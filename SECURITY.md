@@ -8,16 +8,17 @@ Please don't open a public issue for a security problem.  Use GitHub's private v
 
 ## What it does as root
 
-- **Reads:** configd's settings (`getConfigs`, `fullDump`), the sound settings (`getSystemSettings`), `/proc/asound`, `/sys/module/snd_usb_audio`, `/usr/sbin/audiod` (only to look for one word in it), `/etc/palm/audiod/audiod_sound_output_config.json`, `/var/preferences/configd_factory_db.json` and the TV's model and versions.
-- **Changes one setting:** it adds `usbSoundOutput` to configd's `profile.list`, through LG's own `setConfigs`, keeping every other entry as it was.  "Off" takes that one name out again.
-- **Edits one file:** it takes its own `profile.list` entry out of `/var/preferences/configd_factory_db.json`, so nothing stays saved.  It only does that when the saved value is exactly what it wrote.  The file is backed up first (the last 3 are kept), checked as JSON, compared so that the only difference is that entry, and moved into place in one step.
+- **Reads:** configd's settings (`getConfigs`, `fullDump`), on webOS 26 systemprofile's `audioRenderer` profile (`getProfiles`), the sound settings (`getSystemSettings`), `/proc/asound`, `/sys/module/snd_usb_audio`, `/usr/sbin/audiod` (only to look for two words in it, to tell where it reads the switch), `/etc/palm/audiod/audiod_sound_output_config.json`, `/var/preferences/configd_factory_db.json` and the TV's model and versions.
+- **Changes one setting:** on webOS 22 to 25, it adds `usbSoundOutput` to configd's `profile.list`, through LG's own `setConfigs`, keeping every other entry as it was.  "Off" takes that one name out again.
+- **On webOS 26, mounts one RAM copy:** LG moved the switch to systemprofile there.  It copies `/var/webos-profile` into a small RAM folder (`tmpfs`, named `usb-audio-profile`, at `/tmp/usb-audio/webos-profile`), adds one file to the copy (`override/usb-audio_profile.json`, `{"audioRenderer":{"enableUsbSoundOutput":true}}`), bind-mounts the copy over `/var/webos-profile`, and asks systemprofile to rescan (`debug/rescan`).  If systemprofile doesn't then report it on, it unmounts the copy again.  `/var/webos-profile` itself is never written.  "Off" unmounts every mount of the copy and rescans.  A restart without the hook has no mount.
+- **Edits one file (webOS 22 to 25):** it takes its own `profile.list` entry out of `/var/preferences/configd_factory_db.json`, so nothing stays saved.  It only does that when the saved value is exactly what it wrote.  The file is backed up first (the last 3 are kept), checked as JSON, compared so that the only difference is that entry, and moved into place in one step.
 - **Sound Out:** only when you ask ("Use the USB device now"), when turning off (to put the sound back on the output you had before), and after an unplug, when LG picked plain TV Speaker instead of the output you had.
 - **Watches Sound Out while it's on:** a `luna-send` subscription to the sound settings, run in the background (`/tmp/usb-audio/watch.pid`), so it can do that last part.  It stops when USB sound is turned off, and gives up after 5 tries in 10 minutes.
 - **Loads LG's own module:** on TVs where USB audio is a module rather than built in, it loads LG's `snd-usb-audio` for the running kernel with `modprobe`.  Never a downloaded one.
 - **Plays a test tone** with `paplay`, when you ask.
 - **Its own files:** `/var/lib/webosbrew/usb-audio/` (settings, the copy the startup hook runs, backups, a log) and the startup hook `/var/lib/webosbrew/init.d/50-usb-audio`.  Per-start files go in `/tmp/usb-audio/`, a folder only root can write.
 
-It never writes a system partition, mounts over LG's files, restarts a service or kills a process.  It never touches another app's files or settings.
+It never writes a system partition, changes LG's own files, restarts a service or kills a process.  The only thing it mounts is that RAM copy, on webOS 26.  It never touches another app's files or settings.
 
 ## Network
 

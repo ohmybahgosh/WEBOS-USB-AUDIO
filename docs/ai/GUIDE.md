@@ -14,7 +14,7 @@ The rest of this page is written to the assistant.
 
 ## What USB Audio is
 
-webOS has a complete USB headset and USB speaker sound output (Settings > Sound > Sound Out > Use Wired Speaker > USB Device), with automatic switching, volume buttons and lip sync.  LG turns it on only for the 42" OLED Flex.  The sound daemon (audiod) offers it when configd's `profile.list` holds `usbSoundOutput`.  USB Audio adds that one name on rooted LG TVs (webOS 22 and newer), at every start, and takes it out again when turned off.
+webOS has a complete USB headset and USB speaker sound output (Settings > Sound > Sound Out > Use Wired Speaker > USB Device), with automatic switching, volume buttons and lip sync.  LG turns it on only for the 42" OLED Flex.  The sound daemon (audiod) offers it when configd's `profile.list` holds `usbSoundOutput` (webOS 22 to 25), or, on webOS 26, when systemprofile's `audioRenderer` profile has `enableUsbSoundOutput` true.  USB Audio turns that on on rooted LG TVs (webOS 22 and newer), at every start, and turns it off again when asked.  `mode()` picks the method by what audiod reads: `configd`, or `profile` on webOS 26, where it bind-mounts a tmpfs copy of `/var/webos-profile` with `override/usb-audio_profile.json` added and has systemprofile rescan (`sp_on`, `sp_off`).  exkc's hackprofiles found the lock first, by a different route, and pointed out the webOS 26 move.
 
 The parts in this repository:
 
@@ -28,7 +28,7 @@ The parts in this repository:
 
 ## Rules that are not optional
 
-**It runs as root on someone's TV.**  Never write a system partition, mount over LG's files, restart a service or kill a process.  Every change needs a way back, and a start without the hook must always be a stock TV.  SECURITY.md lists everything the app is allowed to do as root; keep it true.
+**It runs as root on someone's TV.**  Never write a system partition, change LG's own files, restart a service or kill a process.  The one mount allowed is the webOS 26 RAM copy of `/var/webos-profile`: never write the real folder (systemprofile saves what it merges, so a file left there would stay on), and unmount it with `umount -l` for every mount of `usb-audio-profile`, since the TV's mounts are shared.  Every change needs a way back, and a start without the hook must always be a stock TV.  SECURITY.md lists everything the app is allowed to do as root; keep it true.
 
 **`profile.list` is shared.**  About a dozen LG services read it.  Always write the live list plus or minus `usbSoundOutput`, every other entry kept in order (`with_flag`, `without_flag`), never a list made up.  Never add `gaming`.  Never take the name out where LG ships it (`stock_get` reads LG's own layers).
 
@@ -91,10 +91,11 @@ To preview the TV app in a desktop browser, build it (`sh webos-app/build.sh --n
 
 ## Things that look like bugs but are on purpose
 
-- The name lives in memory only.  After `on`, configd's saved copy is cleaned, so a restart without the hook starts stock.  That's why the hook runs at every start.
+- The name lives in memory only (webOS 22 to 25).  After `on`, configd's saved copy is cleaned, so a restart without the hook starts stock.  That's why the hook runs at every start.
 - `on` doesn't switch the sound.  LG switches to a USB device when one is plugged in; one plugged in before USB sound was on shows greyed out until it's plugged in again, or `use` is pressed.
 - Sound Mode and the equalizer show "Not Supported" on this output.  That's LG's own behavior, the same as on the OLED Flex.
-- On the OLED Flex, LG ships `usbSoundOutput` itself (state `lg`), and USB Audio changes nothing.
+- On the OLED Flex, LG ships `usbSoundOutput` itself (state `lg`), and USB Audio changes nothing.  On webOS 26 that's also true for the StanbyME screens.
+- On webOS 26, `status` shows a mount of `usb-audio-profile` over `/var/webos-profile` and in every app's sandbox.  That's mount propagation, not a leak: `off` removes them all.
 - On a few chips (the G4 on webOS 26, UR-series LCDs) the USB audio driver is LG's own module: `on` and the hook load it with `modprobe`, never another module.
 - `status --json` reports `webos` as LG's release number (10.x is webOS 25, 11.x is webOS 26); the app turns it into the marketing number.
 

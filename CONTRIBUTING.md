@@ -29,7 +29,7 @@ The tests run the script against a fake TV in a temporary folder (its own settin
 
 Ground rules:
 
-- **LG's own feature, nothing more.**  It adds one name to LG's list, the way LG does for the OLED Flex.  No drivers, no system files, no mounts over LG's files.
+- **LG's own feature, nothing more.**  It adds one name to LG's list (or, on webOS 26, one override to a RAM copy of systemprofile's folder), the way LG turns it on for the OLED Flex.  No drivers, no system files, and LG's own files are never changed.
 - **Keep every other entry.**  Many LG services read `profile.list`.  Write the live list with one name added or removed, never a list you made up.
 - **Nothing stays saved.**  LG's saved settings file is changed only through `clean_override`, which backs it up and checks it.
 - **Nobody left in silence.**  Turning off moves the sound back first.

@@ -1,6 +1,6 @@
 # The shared switch: USB Audio and TiviBro
 
-USB Audio and TiviBro can both turn on LG's hidden USB sound output.  It's one switch on the TV (`usbSoundOutput` in configd's `profile.list`), so both apps follow this contract.  Neither one undoes the other, and removing either app never leaves the TV in a half state.
+USB Audio and TiviBro can both turn on LG's hidden USB sound output.  It's one switch on the TV (`usbSoundOutput` in configd's `profile.list` on webOS 22 to 25, or `audioRenderer.enableUsbSoundOutput` in systemprofile on webOS 26, through a RAM copy of `/var/webos-profile`), so both apps follow this contract.  Neither one undoes the other, and removing either app never leaves the TV in a half state.
 
 The script that does the work is `usb-audio.sh` (with its helper `ua.js`).  Both apps ship the same two files in their `assets/`, and both run them as root through the Homebrew Channel's `exec` service.  Neither app reimplements the logic: the script is the contract.
 
@@ -34,8 +34,8 @@ USB Audio's own app passes no `--owner` (run from its own folder, it's `org.ohmy
 
 ## Rules
 
-1. **On** adds the app's line to `owners`, adds the name if it's missing, writes the hook and the shared copy, and cleans configd's saved copy.  If LG already turns it on for the TV, it changes nothing.
-2. **Off** removes only that app's line.  While any other line is left, USB sound stays on and the hook stays.  The last owner's "off" moves the sound back to `prev-output` first (or `tv_speaker`), then takes the name out, cleans configd's saved copy, and removes the hook and the folder.
+1. **On** adds the app's line to `owners`, adds the name if it's missing (on webOS 26: mounts the RAM copy), writes the hook and the shared copy, and cleans configd's saved copy.  If LG already turns it on for the TV, it changes nothing.
+2. **Off** removes only that app's line.  While any other line is left, USB sound stays on and the hook stays.  The last owner's "off" moves the sound back to `prev-output` first (or `tv_speaker`), then takes the name out and cleans configd's saved copy (on webOS 26: unmounts the RAM copy), and removes the hook and the folder.
 3. **Uninstall:** webOS runs nothing when an app is removed.  At the next start, `apply` drops the line of any owner whose app folder is gone.  It only does that when the Homebrew Channel's own app folder is there (the storage is mounted), the app isn't updating, and the folder is still gone a few seconds later.  When no owner is left, it turns off as in rule 2.
 4. **Newest copy wins:** at every start and after a self-update, the shared copy is replaced by the newest `usb-audio.sh` (by its `VERSION`) found in a sharing app's `assets/`, with the `ua.js` next to it.  An older script never replaces a newer one.  So a fix shipped in either app reaches the hook.
 5. **Self-update:** while an app installs its own update, it writes the current time to `updating.<its app id>` (only if the folder exists), and removes it when done.  A marker older than 15 minutes is ignored.

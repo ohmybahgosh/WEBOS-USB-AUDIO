@@ -23,7 +23,7 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 **USB Audio** switches it back on.  It's one switch in a TV app you run with the remote, through the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel), with the same script underneath for SSH.  Nothing is installed or replaced: it's LG's own feature, from LG's own menu, turned on the way LG turns it on for the OLED Flex.
 
 > [!NOTE]
-> **Credit where it's due: exkc got there first.**  [exkc](https://git.exkc.moe/qvh)'s [hackprofiles](https://git.exkc.moe/qvh/moe.exkc.hackprofiles) (first commit Nov 19, 2026) found and published LG's USB audio lock before USB Audio existed.  It takes a different route: it sits in front of LG's newer `com.webos.service.systemprofile` service and reports `audioRenderer.enableUsbSoundOutput` as on, for LG services patched to ask it.  USB Audio turns on configd's `usbSoundOutput` instead, which is the flag LG's sound daemon reads on the C2 (webOS 25).  exkc also made [QwQHome](https://git.exkc.moe/qvh/moe.exkc.hoooooooooom), the launcher OpenLauncher is built on.  Thank you, exkc!
+> **Credit where it's due: exkc got there first.**  [exkc](https://git.exkc.moe/qvh)'s [hackprofiles](https://git.exkc.moe/qvh/moe.exkc.hackprofiles) (first commit Nov 19, 2026) found and published LG's USB audio lock before USB Audio existed.  We didn't know about it while building USB Audio and found the lock on our own, through configd's `usbSoundOutput`, the flag LG's sound daemon reads on webOS 22 to 25.  exkc's route goes through LG's newer `com.webos.service.systemprofile` service: it sits in front of it and reports `audioRenderer.enableUsbSoundOutput` as on, for LG services patched to ask it.  exkc also pointed out that webOS 26 reads the switch from systemprofile, which our first firmware survey missed, and that led to USB Audio's webOS 26 support in 1.0.4 (its own method, no code from hackprofiles).  exkc also made [QwQHome](https://git.exkc.moe/qvh/moe.exkc.hoooooooooom), the launcher OpenLauncher is built on.  Thank you, exkc!
 
 > [!TIP]
 > **Not a copy of the sound.**  A couple of good webOS projects get audio out by copying it as it plays: [webos-usb-dac-audio](https://github.com/AQ999222/webos-usb-dac-audio) pipes the TV's sound to a USB DAC on Realtek-based TVs, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) streams it over Wi-Fi.  If you want the TV speakers and a DAC playing together, they're the way to go.  USB Audio works differently.  It doesn't capture or copy anything: it turns on the output LG already built, so the TV sends its sound to USB itself, with LG's menu, the remote's volume and lip sync.  That's also why it runs on the C2, where there's no copy of movie or HDMI sound to take.
@@ -40,6 +40,8 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 > **Why not configd's `volatile` option?**  It keeps a value in memory only, and it works on LG's build (tested on a C2).  But it's the weakest layer: any app that saves `profile.list` normally overrides it, and configd can wipe it while the TV is running, which would switch USB sound off without warning.  We chose a switch that stays on until you turn it off.
 >
 > **The one edge case:** if another app saves a configd setting and root is lost before the next restart, the flag can stay saved.  If that ever happens, `sh usb-audio.sh off` or a factory reset clears it.
+>
+> **On webOS 26** the switch isn't in configd at all, so none of this applies there: USB Audio mounts a RAM copy of systemprofile's folder with its override added, and nothing is saved anywhere ([Which TVs](#which-tvs)).  The same rule holds: remove the app and the next restart is a stock TV.
 
 > [!IMPORTANT]
 > **What you get, all of it LG's:**
@@ -53,7 +55,7 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 > | Undo in one press | Turn it off and the sound goes back to your previous output first, then the TV is back to stock |
 
 > [!NOTE]
-> **Tested on one TV so far.**  It runs on a real LG C2 with webOS 25 and passes its tests against a fake TV under the TV's own shell.  LG's own firmware says many more TVs have the same output ([Which TVs](#which-tvs)), but they haven't been tried yet.  If you try it, a [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not.
+> **Tested on one TV so far.**  It runs on a real LG C2 with webOS 25 and passes its tests against a fake TV under the TV's own shell.  LG's own firmware says many more TVs have the same output ([Which TVs](#which-tvs)), but they haven't been tried yet.  webOS 26 support, new in 1.0.4, hasn't run on a webOS 26 TV yet.  If you try it, a [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not.
 
 <details>
 <summary><b>How this is built: AI-assisted, tested on a real TV</b></summary>
@@ -211,8 +213,8 @@ The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmwa
 ## Is it safe?
 
 - **Nothing installed or replaced.**  No driver and no system file.  On webOS 22 to 25 it adds one name (`usbSoundOutput`) to the list of features LG's settings service gives every app, through LG's own `setConfigs`, keeping every other entry as it was.  That's the switch LG flips for the OLED Flex.  On webOS 26, where LG moved that switch, the one thing it mounts is a RAM copy of systemprofile's folder with its override added, never LG's own files, and it's gone at the next start without the hook.
-- **Nothing stays saved.**  LG's settings service would save that change forever, even after a firmware update changes LG's own list.  USB Audio takes its one entry back out of the saved file right away: backed up first, checked as JSON, compared so that its entry is the only difference, and only when the saved value is exactly what it wrote.  So the name lives in memory only, and the startup hook adds it at every start.
-- **Nothing restarts and nothing playing stops.**  LG's sound daemon picks the change up live.
+- **Nothing stays saved.**  On webOS 22 to 25, LG's settings service would save that change forever, even after a firmware update changes LG's own list.  USB Audio takes its one entry back out of the saved file right away: backed up first, checked as JSON, compared so that its entry is the only difference, and only when the saved value is exactly what it wrote.  So the name lives in memory only, and the startup hook adds it at every start.  On webOS 26 the copy lives in RAM, so there's nothing saved to clean.
+- **Nothing restarts and nothing playing stops.**  LG's sound daemon picks the change up live (seen on the C2; on webOS 26 it follows systemprofile's updates, which is how LG's design works, but not yet seen on a TV).
 - **It never switches the sound by itself.**  LG does that when you plug a device in.  USB Audio only switches when you ask (**Use the USB device now**), when it puts back your output after an unplug, and when turning off, so nobody's left in silence.
 - **It checks first.**  Where any part is missing, it changes nothing, and LG's own list is never touched on a TV where LG already turns it on.
 - **No network requests,** except the update check from the app, against a signed release.  It opens no ports and sends nothing about you or your TV anywhere.
@@ -222,7 +224,7 @@ The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmwa
 
 ## Turning it off and uninstalling
 
-**Turn USB sound off** (the switch, or `sh usb-audio.sh off`) first moves the sound back to the output you had before (or TV Speaker), then takes the name out of LG's list, cleans the saved copy, and removes the startup hook.  Your TV is stock again, without a restart.  If TiviBro also uses it, only USB Audio's claim goes, and USB sound stays on for TiviBro.
+**Turn USB sound off** (the switch, or `sh usb-audio.sh off`) first moves the sound back to the output you had before (or TV Speaker), then takes the name out of LG's list and cleans the saved copy (on webOS 26: unmounts the RAM copy), and removes the startup hook.  Your TV is stock again, without a restart.  If TiviBro also uses it, only USB Audio's claim goes, and USB sound stays on for TiviBro.
 
 **Uninstalling:** remove it the usual way, from the Homebrew Channel or the TV's app list.  webOS doesn't let an app run anything as it's removed, so USB Audio notices at the next start: it checks that its app is really gone (twice, a few seconds apart, never while the app is updating, and only when the Homebrew Channel's own app is visible too), then turns off exactly like above.  Until that start, the device keeps working.
 
