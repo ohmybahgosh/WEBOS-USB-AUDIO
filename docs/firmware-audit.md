@@ -6,7 +6,8 @@ We read LG's own firmware files to see which TVs have the hidden USB sound outpu
 
 - **webOS 22 to webOS 26 (2022 models and newer): every firmware we read has it.**  OLED and LCD, launch firmware and every webOS upgrade since, including webOS 26.
 - **webOS 4 to webOS 6 (2018 to 2021 models): none has it.**  LG's sound daemon there has no USB sound output.  USB Audio says **Not available on this TV** and changes nothing.
-- **LG turns it on only for the OLED Flex.**  From webOS 22 to webOS 25, the firmware has a product layer (`gamingTV`) that adds `usbSoundOutput` for toolType `LX3Q`, the 42" OLED Flex.  On webOS 26 that layer is gone, so LG turns it on for no TV, but the daemon and the output are unchanged.
+- **LG turns it on only for the OLED Flex.**  From webOS 22 to webOS 25, the firmware has a product layer (`gamingTV`) that adds `usbSoundOutput` for toolType `LX3Q`, the 42" OLED Flex.
+- **webOS 26 moved the switch to systemprofile.**  Its sound daemon no longer reads `usbSoundOutput` from configd: it subscribes to systemprofile's `audioRenderer` profile and reads `enableUsbSoundOutput`.  In the C2's webOS 26 firmware, LG sets that to true in 4 of the 133 device layers (`/etc/webos-profile/platform/layers/00-device/`): the OLED Flex (`*_LX3Q`, OLED and LCD) and the StanbyME portable screens (N24D, N26D).  The output is unchanged.  USB Audio 1.0.4 and later turn it on there through systemprofile's override folder, on a RAM copy (see the README).
 - **The kernel side is there on every LG kernel we have.**  The USB audio driver (`snd-usb-audio`) is built in on most chips, and a module on a few (the G4 on webOS 26, the UR-series LCDs, the 2021 budget TVs), which USB Audio loads.
 
 ## What we looked at
@@ -17,7 +18,7 @@ For each firmware, in the root filesystem:
 |---|---|
 | release | `etc/starfish-release`: webOS's own version.  7.x is webOS 22, 8.x webOS 23, 9.x webOS 24, 10.x webOS 25 |
 | output | `usb_speaker` is in audiod's sound output config (`etc/palm/audiod/`) |
-| gate | the audiod binary knows `usbSoundOutput` (the name it waits for in `profile.list`) |
+| gate | the audiod binary knows `usbSoundOutput` (the name it waits for in `profile.list`), or, on webOS 26, `enableUsbSoundOutput` (read from systemprofile).  Before 1.0.4 this column only checked that `usbSoundOutput` appeared in the binary, which missed that webOS 26 reads the switch from somewhere else |
 | driver | `snd-usb-audio`: built in (`modules.builtin` or the kernel's config) or a module (`snd-usb-audio.ko` in the firmware) |
 | LG turns it on for | configd product layers whose `profile.list` has `usbSoundOutput`, and the toolTypes `check_product.sh` picks them for |
 
@@ -35,7 +36,7 @@ For each firmware, in the root filesystem:
 | W22O (2022 OLED, C2) | 13.30.85 | 8.3.0 (webOS 23) | 5.4.96 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
 | W22O (2022 OLED, C2) | 23.25.55 | 9.2.2 (webOS 24) | 5.4.268 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
 | W22O (2022 OLED, C2) | 33.31.68 | 10.3.1 (webOS 25) | 5.4.268 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
-| W22O (2022 OLED, C2) | 43.21.94 | webOS 26 | | **yes** | **yes** | built in | nothing |
+| W22O (2022 OLED, C2) | 43.21.94 | 11.2.0 (webOS 26) | 6.12.44 | **yes** | **yes** (systemprofile) | built in | OLED Flex (LX3Q) and StanbyME, in systemprofile |
 | W23H (2023 LCD) | 03.31.82 | 8.3.1 (webOS 23) | 5.4.96 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
 | W23O (2023 OLED) | 03.31.82 | 8.3.1 (webOS 23) | 5.4.96 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
 | W23O (2023 OLED) | 23.25.55 | 9.2.2 (webOS 24) | 5.4.268 | **yes** | **yes** | built in | OLED Flex (LX3Q) |
@@ -70,7 +71,8 @@ From this, USB Audio should work on any rooted LG TV on **webOS 22 or newer**: 2
 | | |
 |---|---|
 | **Tested** | C2 (OLED65C2PUA), webOS 25 (10.3.1), firmware 33.31.68 |
-| **Should work** | 2022 and newer LG TVs, webOS 22 to webOS 26 |
+| **Should work** | 2022 and newer LG TVs, webOS 22 to webOS 25 |
+| **Should work, new in 1.0.4** | webOS 26, through systemprofile: checked against the C2's webOS 26 firmware, not yet on a TV |
 | **Won't work** | 2018 to 2021 LG TVs, webOS 4 to webOS 6: the output isn't in their firmware |
 | **Already on** | 42" OLED Flex (LX3Q): LG turns it on itself, so USB Audio has nothing to change |
 

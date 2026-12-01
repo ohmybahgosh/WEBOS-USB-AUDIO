@@ -26,6 +26,8 @@ setup() {
     export UA_ROOT="$T/root" UA_FAKE_ROOT=1 UA_WAIT=0 UA_GONE_WAIT=0 UA_NOWATCH=1 UA_UNPLUG_WAIT=0
     export UA_LUNA="$HERE/fakebin/luna-send" UA_MODPROBE="$HERE/fakebin/modprobe" UA_PAPLAY="$HERE/fakebin/paplay"
     export UA_UNAME="$HERE/fakebin/uname" UA_NYX="$HERE/fakebin/nyx-cmd" UA_NODE="$NODE0"
+    export UA_MOUNT="$HERE/fakebin/mount" UA_UMOUNT="$HERE/fakebin/umount" UA_SP_WAIT=0
+    unset FAKE_MOUNT_FAIL FAKE_SP_NONE FAKE_RESCAN_IGNORED
     unset FAKE_SUB_HOLD UA_WATCH_TRIES UA_WATCH_RETRY
     unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
     unset UA_RELEASE_BASE UA_API_BASE UA_RELEASE_PUBKEY
@@ -762,6 +764,145 @@ test_watch_started_and_stopped() {
     check "off" live_is_stock
 }
 
+# ---------------------------------------------------------------- webOS 26
+# audiod reads the switch from systemprofile; LG's own value is off
+setup26() {
+    printf 'ELF\001 enableUsbSoundOutput usbSoundOutput is not supported\000\n' > "$UA_ROOT/usr/sbin/audiod"
+    mkdir -p "$UA_ROOT/var/webos-profile/override" "$UA_ROOT/var/webos-profile/platform"
+    echo '{"broadcastIp":{"support":true}}' > "$UA_ROOT/var/webos-profile/override/pbs_profile.json"
+    echo '{"audioRenderer":{"support":true,"enableUsbSoundOutput":false}}' > "$UA_ROOT/var/webos-profile/platform/profile.json"
+    echo false > "$UA_ROOT/.sp-stock"
+    echo false > "$UA_ROOT/.sp-state"
+    : > "$UA_ROOT/proc/mounts"
+    cp -a "$UA_ROOT/var/webos-profile" "$T/sp.orig"
+    printf '{"webos_release":"11.2.0","webos_manufacturing_version":"43.21.94"}\n' > "$UA_ROOT/var/run/nyx/os_info.json"
+}
+sp_on_now() { [ "$(cat "$UA_ROOT/.sp-state")" = true ]; }
+sp_off_now() { [ "$(cat "$UA_ROOT/.sp-state")" = false ]; }
+no_mounts() { ! grep -q usb-audio-profile "$UA_ROOT/proc/mounts"; }
+sp_untouched() { diff -r "$T/sp.orig" "$UA_ROOT/var/webos-profile" >/dev/null; }
+# A restart: RAM and mounts are gone, systemprofile starts from its folder
+restart26() {
+    : > "$UA_ROOT/proc/mounts"
+    rm -f "$UA_ROOT/.sp-bind"
+    rm -rf "$UA_ROOT/tmp/usb-audio"
+    cat "$UA_ROOT/.sp-stock" > "$UA_ROOT/.sp-state"
+    : > "$UA_ROOT/.luna.log"
+}
+
+test_p26_on() {
+    setup26
+    run on
+    check "exit 0" is "$RC" 0
+    check "says on" has "USB sound is on"
+    check "systemprofile says on" sp_on_now
+    check "copy mounted" grep -q "^usb-audio-profile $UA_ROOT/var/webos-profile " "$UA_ROOT/proc/mounts"
+    check "the copy has the override" grep -q enableUsbSoundOutput "$UA_ROOT/tmp/usb-audio/webos-profile/override/usb-audio_profile.json"
+    check "the copy keeps LG's files" test -f "$UA_ROOT/tmp/usb-audio/webos-profile/override/pbs_profile.json"
+    check "LG's folder itself untouched" sp_untouched
+    check "configd not written" not_called setConfigs
+    check "configd's file untouched" db_clean
+    check "hook" test -x "$(HOOK)"
+    json
+    check "state on" is "$(field state)" '"on"'
+    check "mode" is "$(field mode)" '"profile"'
+    check "flagLive" is "$(field flagLive)" true
+    run status
+    check "status on" has "USB sound: On"
+}
+test_p26_off() {
+    setup26
+    run on
+    plug
+    echo usb_speaker > "$UA_ROOT/.sound"
+    run off
+    check "exit 0" is "$RC" 0
+    check "sound back" is "$(sound)" tv_speaker_external_arc
+    check "systemprofile says off" sp_off_now
+    check "unmounted everywhere" no_mounts
+    check "LG's folder untouched" sp_untouched
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state folder gone" test ! -e "$(DATA)"
+}
+test_p26_restart_apply() {
+    setup26
+    run on
+    restart26
+    check "stock after restart" sp_off_now
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "back on" sp_on_now
+    check "last apply" grep -q " on " "$(DATA)/last-apply"
+    check "LG's folder untouched" sp_untouched
+}
+test_p26_restart_without_hook() {
+    setup26
+    run on
+    restart26
+    check "stock TV" sp_off_now
+    check "nothing mounted" no_mounts
+    check "LG's folder untouched" sp_untouched
+}
+test_p26_uninstall() {
+    setup26
+    app_install
+    run_app on
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio"
+    restart26
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "off" sp_off_now
+    check "nothing mounted" no_mounts
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state gone" test ! -e "$(DATA)"
+}
+test_p26_flex() {
+    setup26
+    echo true > "$UA_ROOT/.sp-stock"
+    echo true > "$UA_ROOT/.sp-state"
+    run on
+    check "exit 0" is "$RC" 0
+    check "says LG" has "LG already"
+    check "nothing mounted" no_mounts
+    check "no hook" test ! -e "$(HOOK)"
+}
+test_p26_not_taken() {
+    setup26
+    export FAKE_RESCAN_IGNORED=1
+    run on
+    check "fails" test "$RC" != 0
+    check "says so" has "systemprofile didn't take it"
+    check "nothing left mounted" no_mounts
+    check "LG's folder untouched" sp_untouched
+    check "no hook" test ! -e "$(HOOK)"
+}
+test_p26_mount_fails() {
+    setup26
+    export FAKE_MOUNT_FAIL=1
+    run on
+    check "fails" test "$RC" != 0
+    check "nothing mounted" no_mounts
+    check "LG's folder untouched" sp_untouched
+    check "still off" sp_off_now
+}
+test_p26_no_profile() {
+    setup26
+    export FAKE_SP_NONE=1
+    run check
+    check "not supported" test "$RC" != 0
+    check "says why" has "audioRenderer"
+    json
+    check "unavailable" is "$(field state)" '"unavailable"'
+    check "fail code" is "$(field fails)" '["profile"]'
+}
+test_p26_check() {
+    setup26
+    run check
+    check "exit 0" is "$RC" 0
+    check "says systemprofile" has "systemprofile"
+    check "nothing mounted" no_mounts
+}
+
 for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
     off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
@@ -769,7 +910,8 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy copy_from_tivibro copy_needs_helper \
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
     update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes \
-    unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped; do
+    unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped \
+    p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check; do
     t "$c" "test_$c"
 done
 

@@ -2,6 +2,16 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [1.0.4] - 2026-12-01
+
+### Added
+
+- **webOS 26.**  LG moved the switch on webOS 26: the sound daemon there reads it from systemprofile, not configd, so 1.0.3 couldn't turn it on (thanks to exkc for pointing this out).  On webOS 26, USB Audio now copies systemprofile's folder into RAM, adds one override file to the copy, and mounts the copy over the folder.  LG's own files never change, turning it off unmounts the copy, and a restart without the app is a stock TV.  It picks the method by what the TV's sound daemon reads, so webOS 22 to 25 keep the configd method.  Tested against the C2's webOS 26 firmware, and the override itself on a webOS 25 TV, but not yet on a TV running webOS 26: a report from one would help.
+
+### Fixed
+
+- **About no longer cut off.**  The More tab now scrolls with the focus when its rows don't all fit, so the last row shows whole.
+
 ## [1.0.3] - 2026-12-01
 
 ### Added

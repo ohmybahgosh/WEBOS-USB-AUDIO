@@ -182,11 +182,14 @@ We read LG's own firmware to see which TVs have the output:
 | | webOS | TVs | |
 |---|---|---|---|
 | **Tested** | webOS 25 | 2022 C2 (OLED65C2PUA), firmware 33.31.68 | Works |
-| **Should work** | webOS 22, 23, 24, 25 and 26 | 2022 and newer, OLED and LCD | Every firmware we read has the output, the gate and the driver |
+| **Should work** | webOS 22, 23, 24 and 25 | 2022 and newer, OLED and LCD | Every firmware we read has the output, the gate and the driver |
+| **Should work, new in 1.0.4** | webOS 26 | 2022 and newer, OLED and LCD | LG moved the switch to systemprofile, so it's turned on a different way (below).  Checked against the C2's webOS 26 firmware, not yet tried on a webOS 26 TV |
 | **Won't work** | webOS 4, 5 and 6 | 2018 to 2021 | The output isn't in their firmware.  The app says so and changes nothing |
 | **Already on** | | 42" OLED Flex (LX3Q) | LG turns it on itself.  USB Audio has nothing to change |
 
 We read 27 firmware files, from a 2018 OLED to the 2026 OLEDs and LCDs.  The output appeared with webOS 22 and is in every firmware since, launch firmware and webOS upgrades alike, including webOS 26.  Every LG kernel we have (99 of them) has the USB audio driver: built in on most chips, and LG's own module on a few (the G4 on webOS 26, UR-series LCDs), which USB Audio loads.
+
+**webOS 26 moved the switch.**  There, LG's sound daemon reads it from systemprofile (`audioRenderer.enableUsbSoundOutput`), not from configd's `profile.list`, so versions before 1.0.4 couldn't turn it on there.  Thanks to exkc for pointing that out, after our first survey only checked that the name was still in the daemon.  On webOS 26, USB Audio copies systemprofile's folder (`/var/webos-profile`) into RAM, adds one override file to the copy, and mounts the copy over the folder.  LG's own files never change: turning it off unmounts the copy, and a start without USB Audio is a stock TV.  It picks the method by what the TV's sound daemon reads, not by the version number.
 
 The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmware-audit.md).  Tried it on another TV?  A [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps, whether it worked or not.
 
@@ -207,7 +210,7 @@ The full survey, and how it was done, is in [docs/firmware-audit.md](docs/firmwa
 
 ## Is it safe?
 
-- **Nothing installed or replaced.**  No driver, no system file, no mount over LG's files.  It adds one name (`usbSoundOutput`) to the list of features LG's settings service gives every app, through LG's own `setConfigs`, keeping every other entry as it was.  That's the switch LG flips for the OLED Flex.
+- **Nothing installed or replaced.**  No driver and no system file.  On webOS 22 to 25 it adds one name (`usbSoundOutput`) to the list of features LG's settings service gives every app, through LG's own `setConfigs`, keeping every other entry as it was.  That's the switch LG flips for the OLED Flex.  On webOS 26, where LG moved that switch, the one thing it mounts is a RAM copy of systemprofile's folder with its override added, never LG's own files, and it's gone at the next start without the hook.
 - **Nothing stays saved.**  LG's settings service would save that change forever, even after a firmware update changes LG's own list.  USB Audio takes its one entry back out of the saved file right away: backed up first, checked as JSON, compared so that its entry is the only difference, and only when the saved value is exactly what it wrote.  So the name lives in memory only, and the startup hook adds it at every start.
 - **Nothing restarts and nothing playing stops.**  LG's sound daemon picks the change up live.
 - **It never switches the sound by itself.**  LG does that when you plug a device in.  USB Audio only switches when you ask (**Use the USB device now**), when it puts back your output after an unplug, and when turning off, so nobody's left in silence.

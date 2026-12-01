@@ -1,0 +1,8 @@
+#!/bin/sh
+# Stands in for umount in the tests (umount -l DIR)
+[ "$1" = -l ] && shift
+M="$UA_ROOT/proc/mounts"
+grep -q " $1 " "$M" 2>/dev/null || exit 1
+awk -v d="$1" '$2 != d' "$M" > "$M.new" && mv "$M.new" "$M"
+[ "$1" = "$UA_ROOT/var/webos-profile" ] && rm -f "$UA_ROOT/.sp-bind"
+exit 0

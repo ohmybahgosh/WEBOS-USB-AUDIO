@@ -1,0 +1,19 @@
+#!/bin/sh
+# Stands in for mount in the tests: records mounts in $UA_ROOT/proc/mounts.
+#   mount -t tmpfs -o OPTS NAME DIR   a RAM folder named NAME
+#   mount -o bind SRC DST             SRC shows at DST (remembered in .sp-bind)
+#   FAKE_MOUNT_FAIL                   every mount fails
+[ -n "${FAKE_MOUNT_FAIL:-}" ] && { echo "mount: permission denied" >&2; exit 1; }
+M="$UA_ROOT/proc/mounts"
+case "$1 $2" in
+    "-t tmpfs")
+        [ -d "$6" ] || exit 1
+        echo "$5 $6 tmpfs rw 0 0" >> "$M" ;;
+    "-o bind")
+        _n=$(awk -v d="$3" '$2 == d { n = $1 } END { print n }' "$M")
+        [ -n "$_n" ] && [ -d "$4" ] || exit 1
+        echo "$_n $4 tmpfs rw 0 0" >> "$M"
+        [ "$4" = "$UA_ROOT/var/webos-profile" ] && echo "$3" > "$UA_ROOT/.sp-bind" ;;
+    *) exit 1 ;;
+esac
+exit 0

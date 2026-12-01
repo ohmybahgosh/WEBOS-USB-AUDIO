@@ -13,11 +13,17 @@
 #   release    the first line of etc/starfish-release (webOS's own version)
 #   kernel     the kernel version, from the root filesystem's modules folder
 #   speaker    audiod's sound output config defines usb_speaker
-#   audiod     the audiod binary knows usbSoundOutput (the gate)
+#   audiod     where the audiod binary reads the gate: configd (usbSoundOutput
+#              in profile.list, webOS 22 to 25), systemprofile
+#              (audioRenderer's enableUsbSoundOutput, webOS 26), or no.  The
+#              name alone isn't enough: webOS 26's audiod still has
+#              "usbSoundOutput" in a log message but reads systemprofile
 #   usbaudio   snd-usb-audio: builtin, module or no (from modules.builtin, the
 #              modules folder, or the kernel's own config when KERNEL_INFO
 #              points at LG-USB-2-ETH0's scripts/firmware-audit/kernel-info.py)
-#   products   configd product layers whose profile.list has usbSoundOutput
+#   products   configd product layers whose profile.list has usbSoundOutput,
+#              or on webOS 26, systemprofile device layers with
+#              enableUsbSoundOutput true
 #   tooltypes  the toolTypes check_product.sh maps to those layers
 #
 # webOS 26 firmware has no rootfs.pak: its root filesystem is one of the
@@ -78,7 +84,9 @@ for k in "$R"/lib/modules/[0-9]* "$R"/usr/lib/modules/[0-9]*; do
     if [ -d "$k" ]; then kernel=$(basename "$k"); break; fi
 done
 if grep -rq usb_speaker "$R/etc/palm/audiod" 2>/dev/null; then speaker=yes; else speaker=no; fi
-if strings "$R/usr/sbin/audiod" 2>/dev/null | grep -q usbSoundOutput; then audiod=yes; else audiod=no; fi
+if strings "$R/usr/sbin/audiod" 2>/dev/null | grep -q enableUsbSoundOutput; then audiod=systemprofile
+elif strings "$R/usr/sbin/audiod" 2>/dev/null | grep -qx usbSoundOutput; then audiod=configd
+else audiod=no; fi
 
 usb="?"
 b=$(find "$R" -name modules.builtin 2>/dev/null | head -n 1)
@@ -100,6 +108,9 @@ if [ "$usb" = "?" ] && [ -n "$KERNEL_INFO" ]; then
 fi
 
 prods=$(grep -rl usbSoundOutput "$R/etc/configd/layers/product" 2>/dev/null | sed 's#.*/product/##; s#/profile.json##' | tr '\n' ' ')
+if [ "$audiod" = systemprofile ]; then
+    prods=$(grep -rl '"enableUsbSoundOutput": *true' "$R/etc/webos-profile/platform/layers" 2>/dev/null | sed 's#/profile.json##; s#.*/##' | tr '\n' ' ')
+fi
 tools=""
 for p in $prods; do
     t=$(grep -B3 "echo \"$p\"" "$R/etc/configd/scripts/check_product.sh" 2>/dev/null | grep -o 'toolType == "[A-Z0-9]*"' | sed 's/.*"\(.*\)"/\1/' | tr '\n' ' ')

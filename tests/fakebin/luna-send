@@ -56,6 +56,22 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
     *hbchannel.service/install*)
         if [ -n "${FAKE_INSTALL_FAIL:-}" ]; then echo '{"returnValue":false,"errorText":"Invalid file checksum"}'
         else echo '{"returnValue":true,"statusText":"Installing"}'; echo '{"returnValue":true,"finished":true}'; fi ;;
+    # webOS 26's systemprofile: audioRenderer as of the last rescan.  It
+    # merges override/*.json from the folder mounted at /var/webos-profile.
+    #   $UA_ROOT/.sp-stock   true when LG turns it on (the OLED Flex)
+    #   FAKE_SP_NONE         no audioRenderer profile
+    #   FAKE_RESCAN_IGNORED  rescan changes nothing
+    *systemprofile/debug/rescan*)
+        if [ -z "${FAKE_RESCAN_IGNORED:-}" ]; then
+            _d="$UA_ROOT/var/webos-profile"
+            [ -f "$UA_ROOT/.sp-bind" ] && _d=$(cat "$UA_ROOT/.sp-bind")
+            if grep -qs '"enableUsbSoundOutput":true' "$_d"/override/*.json; then echo true > "$UA_ROOT/.sp-state"
+            else cat "$UA_ROOT/.sp-stock" 2>/dev/null > "$UA_ROOT/.sp-state" || echo false > "$UA_ROOT/.sp-state"; fi
+        fi
+        echo '{"returnValue":true}' ;;
+    *systemprofile/getProfiles*audioRenderer*)
+        if [ -n "${FAKE_SP_NONE:-}" ]; then printf '{\n    "subscribed": false,\n    "returnValue": true,\n    "missingProfiles": [\n        "audioRenderer"\n    ]\n}\n'
+        else printf '{\n    "subscribed": false,\n    "returnValue": true,\n    "profiles": {\n        "audioRenderer": {\n            "support": true,\n            "enableUsbSoundOutput": %s\n        }\n    }\n}\n' "$(cat "$UA_ROOT/.sp-state" 2>/dev/null || echo false)"; fi ;;
     *getSystemInfo*)
         echo '{"modelName":"OLED65C2PUA","sdkVersion":"10.3.1","returnValue":true}' ;;
     *) echo '{"returnValue":true}' ;;

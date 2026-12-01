@@ -152,7 +152,8 @@
             output: T('This TV\'s sound outputs don\'t include usb_speaker.'),
             kernel: T('This TV\'s kernel has no USB audio driver.'),
             list: T('configd didn\'t answer.  Try again in a minute.'),
-            stock: T('configd didn\'t say which features LG turned on for this TV.')
+            stock: T('configd didn\'t say which features LG turned on for this TV.'),
+            profile: T('systemprofile didn\'t answer with the sound settings this needs.  Try again in a minute.')
         }[f] || f;
     }
 
@@ -624,8 +625,41 @@
         if (overlayMode) { return; }
         var tabEl = onTabs ? document.querySelector('.tab[data-tab="' + tab + '"]') : null;
         var list = buttons();
-        if (!list.length) { if (tabEl) { tabEl.focus(); } return; }
+        if (!list.length) { $('rail').className = 'rail'; if (tabEl) { tabEl.focus(); } return; }
         if (current >= list.length) { current = list.length - 1; }
+        // Scroll so the focused row shows whole, starting at a row's top edge
+        var box = $('rows'), first = 0, used = 0;
+        for (var i = current; i >= 0; i--) {
+            used += list[i].offsetHeight + 14;
+            if (used - 14 > box.clientHeight) { break; }
+            first = i;
+        }
+        box.scrollTop = first > 0 ? list[first].offsetTop - list[0].offsetTop : 0;
+        // A row that doesn't fit whole is hidden, not cut off, and the rail
+        // shows there's more above or below
+        var top = box.scrollTop, bottom = top + box.clientHeight, above = false, below = false;
+        var shown = 0, firstShown = -1;
+        for (var j = 0; j < list.length; j++) {
+            var rt = list[j].offsetTop - list[0].offsetTop, rb = rt + list[j].offsetHeight;
+            var whole = rt >= top - 1 && rb <= bottom + 1;
+            list[j].style.visibility = whole ? '' : 'hidden';
+            if (whole) { shown++; if (firstShown < 0) { firstShown = j; } }
+            if (!whole && rb <= top + 1) { above = true; }
+            if (!whole && rt >= top) { below = true; }
+        }
+        var rail = $('rail'), more = above || below;
+        rail.className = 'rail' + (more ? ' show' : '');
+        if (more) {
+            var last = list[firstShown + shown - 1];
+            var h = last.offsetTop - list[0].offsetTop + last.offsetHeight - top;
+            rail.style.top = (box.offsetTop + 22) + 'px';
+            rail.style.height = Math.max(h - 44, 60) + 'px';
+            var track = rail.clientHeight;
+            $('rail-thumb').style.height = Math.max(track * shown / list.length, 24) + 'px';
+            $('rail-thumb').style.top = (track * firstShown / list.length) + 'px';
+            rail.children[0].className = 'rail-cap up' + (above ? ' lit' : '');
+            rail.children[2].className = 'rail-cap down' + (below ? ' lit' : '');
+        }
         if (tabEl) { tabEl.focus(); } else { list[current].focus({ preventScroll: true }); }
     }
     function exitApp() {

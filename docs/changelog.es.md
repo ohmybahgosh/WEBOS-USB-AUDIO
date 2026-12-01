@@ -2,6 +2,16 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [1.0.4] - 2026-12-01
+
+### Added
+
+- **webOS 26.**  LG movió el interruptor en webOS 26: allí el servicio de sonido lo lee de systemprofile, no de configd, así que 1.0.3 no podía activarlo (gracias a exkc por señalarlo).  En webOS 26, USB Audio ahora copia la carpeta de systemprofile a la RAM, añade un archivo de ajuste a la copia y monta la copia sobre la carpeta.  Los archivos de LG nunca cambian, desactivarlo desmonta la copia, y un reinicio sin la app deja un televisor de fábrica.  Elige el método según lo que lee el servicio de sonido del televisor, así que webOS 22 a 25 siguen con el método de configd.  Probado con el firmware webOS 26 del C2, y el propio ajuste en un televisor con webOS 25, pero todavía no en un televisor con webOS 26: un informe de uno ayudaría.
+
+### Fixed
+
+- **Acerca de ya no se corta.**  La pestaña Más ahora se desplaza con el foco cuando sus filas no caben, así que la última fila se ve entera.
+
 ## [1.0.3] - 2026-12-01
 
 ### Added
