@@ -68,7 +68,7 @@ LG-USB-2-ETH0's driver work keeps the configs of 99 LG TV kernels (4.4, 5.4 and 
 
 From this, USB Audio should work on any rooted LG TV on **webOS 22 or newer**: 2022 models and newer, OLED and LCD, on their launch firmware or any webOS upgrade.  It checks first on every TV, so where something's different, it says **Not available on this TV** and why, and changes nothing.
 
-| | |
+| Status | TVs |
 |---|---|
 | **Tested** | C2 (OLED65C2PUA), webOS 25 (10.3.1), firmware 33.31.68 |
 | **Should work** | 2022 and newer LG TVs, webOS 22 to webOS 25 |

@@ -46,7 +46,7 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 > [!IMPORTANT]
 > **What you get, all of it LG's:**
 >
-> | | |
+> | Feature | What it does |
 > |---|---|
 > | **USB Device** in LG's menu | Settings > Sound > Sound Out > Use Wired Speaker > **USB Device**, with LG's own help text |
 > | Switches by itself | Plug a device in and the TV's sound goes to it.  Unplug it and the sound goes back to what you had before, soundbar included |
@@ -138,7 +138,7 @@ From then on it's LG's feature, working the way LG made it:
 
 ## What works
 
-| | |
+| Area | What works |
 |---|---|
 | **Devices** | USB headsets, USB speakers, USB sound cards and USB DACs that work on a computer without a driver (USB Audio Class).  Most do |
 | **Sound** | Every app and input.  The TV decodes Dolby Digital, Dolby Digital Plus, AAC, MP3, Opus, FLAC and the rest, then sends plain PCM over USB |
@@ -181,7 +181,7 @@ USB Audio checks before it changes anything, and only turns on where all four pa
 
 We read LG's own firmware to see which TVs have the output:
 
-| | webOS | TVs | |
+| Status | webOS | TVs | Why |
 |---|---|---|---|
 | **Tested** | webOS 25 | 2022 C2 (OLED65C2PUA), firmware 33.31.68 | Works |
 | **Should work** | webOS 22, 23, 24 and 25 | 2022 and newer, OLED and LCD | Every firmware we read has the output, the gate and the driver |
