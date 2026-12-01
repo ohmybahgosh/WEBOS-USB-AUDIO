@@ -102,7 +102,7 @@ There's also a [wiki](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/wiki) with 
 
 ## Install
 
-You need a rooted LG webOS TV with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) ([RootMyTV](https://rootmy.tv), [faultmanager-autoroot](https://github.com/throwaway96/faultmanager-autoroot), DejaVuln and the rest).  Not rooted yet?  Check your firmware at [CanI.RootMy.TV](https://cani.rootmy.tv/).  On webOS 26, use the Homebrew Channel 0.8.0 or later.
+You need a rooted LG webOS TV with the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel) ([RootMyTV](https://rootmy.tv), [faultmanager-autoroot](https://github.com/throwaway96/faultmanager-autoroot), [SlopBro](https://github.com/throwaway96/slopbro), DejaVuln and the rest).  Not rooted yet?  Check your firmware at [CanI.RootMy.TV](https://cani.rootmy.tv/).  On webOS 26, use the Homebrew Channel 0.8.0 or later.
 
 **From the Homebrew Channel (easiest):**
 
