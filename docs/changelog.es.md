@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [1.0.3] - 2026-12-01
+
+### Added
+
+- **Crédito a exkc.**  Acerca de USB Audio ahora agradece a exkc, cuyo hackprofiles encontró primero el bloqueo de audio USB de LG, por otro camino.
+
 ## [1.0.2] - 2026-11-29
 
 ### Added

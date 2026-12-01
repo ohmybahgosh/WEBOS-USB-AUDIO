@@ -2,6 +2,12 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [1.0.3] - 2026-12-01
+
+### Added
+
+- **Credit to exkc.**  About USB Audio now thanks exkc, whose hackprofiles found LG's USB audio lock first, by a different route.
+
 ## [1.0.2] - 2026-11-29
 
 ### Added

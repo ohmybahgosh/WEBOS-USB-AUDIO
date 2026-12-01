@@ -445,6 +445,7 @@
                 p(esc(T('USB Audio {v} turns on LG\'s hidden USB sound output on rooted LG TVs.', { v: (state && state.version) || '' }))) +
                 p(esc(T('MIT License, by OhMyBahGosh.  {repo}', { repo: REPO }))) +
                 p(esc(T('Thanks to Glasshouse for documenting where LG keeps the switch.'))) +
+                p(esc(T('Thanks to exkc, whose hackprofiles found LG\'s USB audio lock first, by a different route.'))) +
                 p('<span class="dim">' + esc(T('Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.')) + '</span>'));
         }
     };

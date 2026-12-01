@@ -22,6 +22,9 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 
 **USB Audio** switches it back on.  It's one switch in a TV app you run with the remote, through the [Homebrew Channel](https://github.com/webosbrew/webos-homebrew-channel), with the same script underneath for SSH.  Nothing is installed or replaced: it's LG's own feature, from LG's own menu, turned on the way LG turns it on for the OLED Flex.
 
+> [!NOTE]
+> **Credit where it's due: exkc got there first.**  [exkc](https://git.exkc.moe/qvh)'s [hackprofiles](https://git.exkc.moe/qvh/moe.exkc.hackprofiles) (first commit Nov 19, 2026) found and published LG's USB audio lock before USB Audio existed.  It takes a different route: it sits in front of LG's newer `com.webos.service.systemprofile` service and reports `audioRenderer.enableUsbSoundOutput` as on, for LG services patched to ask it.  USB Audio turns on configd's `usbSoundOutput` instead, which is the flag LG's sound daemon reads on the C2 (webOS 25).  exkc also made [QwQHome](https://git.exkc.moe/qvh/moe.exkc.hoooooooooom), the launcher OpenLauncher is built on.  Thank you, exkc!
+
 > [!TIP]
 > **Not a copy of the sound.**  A couple of good webOS projects get audio out by copying it as it plays: [webos-usb-dac-audio](https://github.com/AQ999222/webos-usb-dac-audio) pipes the TV's sound to a USB DAC on Realtek-based TVs, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) streams it over Wi-Fi.  If you want the TV speakers and a DAC playing together, they're the way to go.  USB Audio works differently.  It doesn't capture or copy anything: it turns on the output LG already built, so the TV sends its sound to USB itself, with LG's menu, the remote's volume and lip sync.  That's also why it runs on the C2, where there's no copy of movie or HDMI sound to take.
 
