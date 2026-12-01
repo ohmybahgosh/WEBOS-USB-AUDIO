@@ -32,7 +32,8 @@
   <text x="70" y="290" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="60" font-weight="800" fill="#ffffff" filter="url(#bigglow)" letter-spacing="-1">WEBOS-USB-AUDIO</text>
   <text x="72" y="342" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="27" fill="#e4dfec">USB headsets, speakers and DACs</text>
   <text x="72" y="378" font-family="Inter, -apple-system, Segoe UI, Helvetica, Arial, sans-serif" font-size="27" fill="#e4dfec">on your LG TV, through LG's own output.</text>
-  <text x="72" y="430" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="17" fill="#9f99ad">A Homebrew Channel app for rooted LG webOS TVs</text>
+  <text x="72" y="424" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="17" fill="#9f99ad">A Homebrew Channel app for rooted LG TVs</text>
+  <text x="72" y="452" font-family="JetBrains Mono, ui-monospace, SFMono-Regular, Menlo, Consolas, DejaVu Sans Mono, monospace" font-size="17"><tspan fill="#a78bfa">webOS 22 to 26</tspan><tspan fill="#6f6980">  ·  </tspan><tspan fill="#9f99ad">not a copy of the sound</tspan></text>
 
   <g>
     <rect x="648" y="172" width="566" height="352" rx="18" fill="#100c18" fill-opacity="0.94" stroke="#a78bfa" stroke-opacity="0.55"/>
