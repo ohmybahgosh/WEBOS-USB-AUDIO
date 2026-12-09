@@ -72,6 +72,16 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
     *systemprofile/getProfiles*audioRenderer*)
         if [ -n "${FAKE_SP_NONE:-}" ]; then printf '{\n    "subscribed": false,\n    "returnValue": true,\n    "missingProfiles": [\n        "audioRenderer"\n    ]\n}\n'
         else printf '{\n    "subscribed": false,\n    "returnValue": true,\n    "profiles": {\n        "audioRenderer": {\n            "support": true,\n            "enableUsbSoundOutput": %s\n        }\n    }\n}\n' "$(cat "$UA_ROOT/.sp-state" 2>/dev/null || echo false)"; fi ;;
+    # LG's volume: $UA_ROOT/.tv-volume holds the answer's volume, .tv-muted
+    # makes it muted; the subscription sends each line of .tv-volume-events
+    *com.webos.audio/getVolume*subscribe*)
+        printf '{"volume":%s,"muted":false,"returnValue":true}\n' "$(cat "$UA_ROOT/.tv-volume" 2>/dev/null || echo 10)"
+        if [ -f "$UA_ROOT/.tv-volume-events" ]; then cat "$UA_ROOT/.tv-volume-events"; fi
+        sleep "${FAKE_COPY_SECS:-4}"
+        exit 0 ;;
+    *com.webos.audio/getVolume*)
+        if [ -f "$UA_ROOT/.tv-muted" ]; then m=true; else m=false; fi
+        printf '{"returnValue":true,"volumeStatus":{"volume":%s,"muteStatus":%s,"soundOutput":"tv_speaker"}}\n' "$(cat "$UA_ROOT/.tv-volume" 2>/dev/null || echo 10)" "$m" ;;
     *getSystemInfo*)
         echo '{"modelName":"OLED65C2PUA","sdkVersion":"10.3.1","returnValue":true}' ;;
     *) echo '{"returnValue":true}' ;;

@@ -208,7 +208,11 @@
         f += row(T('Sound Out'), esc(outName(s.soundOutput)), s.usbOutput ? 'ok' : '');
         if (copy && on) {
             f += row(T('Copy'), esc(copyState(cp)), /^playing/.test(cp.state || '') ? 'ok' : (/^error/.test(cp.state || '') ? 'warn' : 'dim'));
-            if (d.present) { f += row(T('USB volume'), esc(cp.volume === null || cp.volume === undefined ? T('the device\'s own buttons') : cp.volume + '%')); }
+            if (d.present) {
+                f += row(T('USB volume'), esc(cp.follow ? T('follows the TV volume') :
+                    (cp.volume === null || cp.volume === undefined ? T('the device\'s own buttons') :
+                        cp.volume + '%' + (cp.volumeKind === 'software' ? '  ·  ' + T('software') : ''))));
+            }
         }
         if (d.present && copy) {
             f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
@@ -236,8 +240,10 @@
         if (s.lastApply && s.lastApply.time && !/^on/.test(s.lastApply.result) && on) { tips.push(['', T('The last start didn\'t finish turning it on.  It tries again at the next start.')]); }
         if (copy && on) {
             if (/^error/.test(cp.state || '')) { tips.push(['', T('The copy stopped: {x}.  It tries again by itself.', { x: (cp.state || '').replace(/^error: */, '') })]); }
-            if (d.present && !cp.volumeControl) { tips.push(['', T('This USB device has no volume control USB Audio can set.  Use its own buttons or knob, and start low.')]); }
-            else { tips.push(['tip', T('The USB volume is separate from the TV\'s: set it here with ◀ ▶.')]); }
+            if (cp.healed) { tips.push(['', T('The sound crackled, so USB Audio raised the delay to {ms} ms for this device.', { ms: cp.delay })]); }
+            if (cp.follow) { tips.push(['tip', T('The remote sets the USB volume too, at {g}% of the TV\'s.', { g: cp.followGain || 200 })]); }
+            else if (d.present && cp.volumeKind === 'software') { tips.push(['tip', T('This device has no volume control of its own, so USB Audio uses a software volume: set it here with ◀ ▶.')]); }
+            else { tips.push(['tip', T('The USB volume is separate from the TV\'s: set it here with ◀ ▶, or let it follow the TV volume.')]); }
             if (!cp.feedFound) { tips.push(['tip', T('Silence?  Play something, then use Find the TV\'s sound.')]); }
         }
         if (on && !copy && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
@@ -281,11 +287,17 @@
         $('vol-row').style.display = showCopy ? '' : 'none';
         $('delay-row').style.display = showCopy ? '' : 'none';
         $('feed-row').style.display = copy && s.state !== 'unavailable' ? '' : 'none';
-        var volOk = d.present && cp.volumeControl;
+        var volOk = d.present && cp.volumeControl && !cp.follow;
         $('vol-row').className = 'btn' + (volOk ? '' : ' disabled');
         $('vol-val').textContent = volOk ? '◀ ' + cp.volume + '% ▶' : '';
         $('vol-hint').textContent = !d.present ? T('plug in a USB headset, speaker or DAC') :
-            (!cp.volumeControl ? T('this device has none USB Audio can set: use its own') : T('◀ ▶ to change, up to {cap}%', { cap: cp.volumeCap || 100 }));
+            (cp.follow ? T('follows the TV volume') : T('◀ ▶ to change, up to {cap}%', { cap: cp.volumeCap || 100 }));
+        $('follow-row').style.display = showCopy ? '' : 'none';
+        $('tog-follow').className = 'tog' + (cp.follow ? ' on' : '');
+        $('follow-hint').textContent = cp.follow ? T('the remote sets the USB volume too') : T('off: the USB volume is set here');
+        $('chan-row').style.display = showCopy ? '' : 'none';
+        $('chan-val').textContent = chanName(cp.channels);
+        $('chan-hint').textContent = T('OK: stereo, left and right swapped, or mono');
         $('delay-val').textContent = cp.delay ? '◀ ' + cp.delay + ' ms ▶' : '';
         $('delay-hint').textContent = T('◀ ▶ to line up the USB device with the picture');
         $('feed-hint').textContent = cp.feedFound ? T('using hw:{f}, found with sound playing', { f: cp.feed }) :
@@ -390,6 +402,10 @@
         if (/^waiting/.test(st)) { return T('waiting for a USB device'); }
         if (/^error/.test(st)) { return T('stopped: {x}', { x: st.replace(/^error: */, '') }); }
         return T('starting');
+    }
+
+    function chanName(c) {
+        return c === 'swap' ? T('swapped') : (c === 'mono' ? T('mono') : T('stereo'));
     }
 
     // LEFT and RIGHT on the volume and delay rows; the script gets the last value
@@ -500,6 +516,15 @@
         },
         delay: function () {
             message(T('Audio delay'), p(esc(T('Press ◀ or ▶ on this row to change it, 20 ms at a time.  Lower is closer to the picture; if the sound crackles, raise it.'))));
+        },
+        follow: function () {
+            var cp = (state && state.copy) || {};
+            act(T('Saving'), 'set follow ' + (cp.follow ? 'off' : 'on'), function (ok, text) { if (ok) { closeOverlay(); } else { message(T('Something went wrong'), pre(text)); } });
+        },
+        chan: function () {
+            var cp = (state && state.copy) || {};
+            var next = cp.channels === 'stereo' || !cp.channels ? 'swap' : (cp.channels === 'swap' ? 'mono' : 'stereo');
+            act(T('Saving'), 'set channels ' + next, function (ok, text) { if (ok) { closeOverlay(); } else { message(T('Something went wrong'), pre(text)); } });
         },
         findfeed: function () {
             confirm(T('Find the TV\'s sound?'),

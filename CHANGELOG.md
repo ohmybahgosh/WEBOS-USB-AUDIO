@@ -7,6 +7,7 @@ Every change that matters to someone using USB Audio, newest first.  The format 
 ### Added
 
 - **Speakers + USB.**  A second way to get sound to a USB device: the TV keeps playing through its own Sound Out, and a copy of the TV's sound goes to the USB device.  It's what USB Audio uses on TVs without LG's USB output (webOS 4 to 6), and you can pick it on any TV under **Output**.  The app has **USB volume** and **Audio delay** rows (◀ ▶ on the remote), and **Find the TV's sound**, which listens to each of the TV's sound feeds while something plays.  The volume is kept for each USB device and starts at 30%.  It plays with `alsaloop`, which keeps the TV's and the device's clocks in step, or `arecord` and `aplay` where `alsaloop` won't run, and it only ever stops processes it started.  Built on the copy approach of webos-usb-dac-audio and the `hw:0,13` feed webos-audiostream-remote documented.  Not tried on a TV yet: a report helps.
+- **Speakers + USB controls.**  **Follow the TV volume**: the remote's volume and mute set the USB volume too.  **Channels**: stereo, left and right swapped, or mono.  **USB volume** now works on devices without their own volume control, through a software volume on the copy.  The **Audio delay** and channels are kept for each USB device, the copy fades in instead of starting loud, and if it keeps breaking up, USB Audio raises the delay by itself and says so.
 
 ## [1.0.4] - 2026-12-01
 

@@ -1,11 +1,13 @@
 #!/bin/sh
 # Stands in for amixer in the tests.  $UA_ROOT/.mixer-ctl: the USB card's
-# control name (none: no volume control)
+# control name (none: no hardware volume control).  The software volume
+# ("USB Audio Copy") exists once aplay opened ua_play (.softvol).
 printf 'amixer %s\n' "$*" >> "$UA_ROOT/.audio.log"
 ctl=$(cat "$UA_ROOT/.mixer-ctl" 2>/dev/null)
 case " $* " in
     *" scontrols "*) [ -n "$ctl" ] && printf "Simple mixer control '%s',0\n" "$ctl"; exit 0 ;;
     *" sget "*) [ -n "$ctl" ] && printf "Simple mixer control '%s',0\n  Capabilities: pvolume pswitch\n  Playback channels: Front Left - Front Right\n" "$ctl"; exit 0 ;;
+    *" sset USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; exit 0 ;;
     *" sset "*) [ -n "$ctl" ] || exit 1; exit 0 ;;
 esac
 exit 0

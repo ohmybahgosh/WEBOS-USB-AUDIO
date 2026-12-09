@@ -160,14 +160,21 @@ LG's USB output (the default) makes the USB device the TV's Sound Out, so the sp
 | | LG's USB output | Speakers + USB |
 |---|---|---|
 | **TV speakers** | Quiet while the USB device plays | Keep playing |
-| **Volume** | The remote | **USB volume** in the app (◀ ▶), kept for each device, starting at 30% |
-| **Lip sync** | LG's own | **Audio delay** in the app (◀ ▶), 20 to 1000 ms |
+| **Volume** | The remote | **USB volume** in the app (◀ ▶), kept for each device, starting at 30%, or **Follow the TV volume** so the remote sets it too |
+| **Lip sync** | LG's own | **Audio delay** in the app (◀ ▶), 20 to 1000 ms, kept for each device, and raised by itself if the sound starts breaking up |
+| **Channels** | LG's own | Stereo, left and right swapped, or mono, kept for each device |
 | **Works on** | webOS 22 and newer | webOS 4 and newer, where the TV shows a sound feed |
 | **LG's menu** | USB Device under Sound Out | Not in LG's menu: Sound Out stays what you picked |
 
 How it works: it reads the TV's sound mix from one of the TV's own capture devices (the "feed"; LG's own code reads `hw:0,10` and `hw:0,13`) and plays it on the USB device with `alsaloop`, which every LG firmware we've read ships (webOS 3.9 to 26) and which keeps the two clocks in step.  If `alsaloop` won't run, it uses `arecord` piped into `aplay`.  With something playing, **Find the TV's sound** listens to each feed for 2 seconds and keeps the one with sound.  It waits for a USB device and starts by itself when one is plugged in.  It only ever stops the processes it started.
 
-The feed doesn't follow the TV's volume, so the USB volume is separate, and USB Audio starts it low.  On a device without a volume control USB Audio can set, use the device's own buttons or knob, and start low.
+The feed doesn't follow the TV's volume, so the USB volume is separate, and USB Audio starts it low.  The controls:
+
+- **USB volume.**  Set with ◀ ▶ and kept for each USB device.  On a device with its own volume control, USB Audio sets that.  On one without (many DACs and some headsets), it adds a software volume control on the copy, so ◀ ▶ still works.
+- **Follow the TV volume.**  On: the remote's volume buttons set the USB volume too, and mute mutes it.  The USB device gets twice the TV's level by default (`followgain`, 50 to 400%), never above the cap.
+- **Audio delay.**  Set with ◀ ▶ and kept for each USB device, since a USB headset and a USB DAC lag differently.  If the copy keeps breaking up, USB Audio adds 40 ms by itself (up to 400 ms), restarts it, and the app says so.
+- **Channels.**  Stereo, left and right swapped, or mono (for one ear, or a single speaker), kept for each device.
+- **Fade in.**  The copy starts silent and comes up to the set volume over two seconds, so there's no pop or blast.
 
 Turning it off and uninstalling work the same as with LG's output: the copy stops, and a start without USB Audio is a stock TV.  On a TV in Speakers + USB, LG's settings are never touched.
 
@@ -271,7 +278,8 @@ sh usb-audio.sh changes        # what changed in this version
 sh usb-audio.sh output copy    # speakers + USB (output lg: LG's USB output); switches now when it's on
 sh usb-audio.sh find-feed      # with something playing: which of the TV's sound feeds to copy
 sh usb-audio.sh volume 40      # speakers + USB: the USB device's volume, kept for that device
-sh usb-audio.sh set delay 120  # speakers + USB: also format S32_LE, engine pipe, volcap 60, feed 0,13
+sh usb-audio.sh set delay 120  # speakers + USB: also channels mono, follow on, followgain 150,
+                               #   format S32_LE, engine pipe, volcap 60, feed 0,13
 ```
 
 Turned on over SSH, it's listed as turned on by **SSH**, and only `off` over SSH (or the app's switch) removes that claim.

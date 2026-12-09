@@ -28,7 +28,8 @@ var TVS = {
         device: { present: true, card: '2', name: 'Schiit Modi+', channels: '2', rates: '44100, 48000, 96000, 192000', playing: true },
         lastApply: { time: now - 7400, result: 'on (speakers + USB)' }, webos: '6.5.3', firmware: '03.53.45',
         copy: { supported: true, fails: [], running: true, state: 'playing card=2 feed=0,13 engine=alsaloop format=S16_LE delay=100', feed: '0,13', feedFound: true,
-            feeds: ['0,13 MARS CAPTURE_TEST'], engine: 'auto', format: 'S16_LE', delay: 100, volume: 30, volumeControl: true, volumeCap: 100 } }),
+            feeds: ['0,13 MARS CAPTURE_TEST'], engine: 'auto', format: 'S16_LE', delay: 100, volume: 30, volumeControl: true, volumeCap: 100,
+            volumeKind: 'hardware', channels: 'stereo', follow: false, followGain: 200, healed: 0 } }),
     copyoff: tv({ state: 'off', output: 'copy', lgSupported: false, flagLive: false, owners: [], added: false, hook: false, soundOutput: 'tv_speaker',
         lastApply: { time: 0, result: '' }, webos: '6.5.3', firmware: '03.53.45' }),
     unavailable: tv({ state: 'unavailable', supported: false, fails: ['audiod'], flagLive: false, owners: [], hook: false, lastApply: { time: 0, result: '' }, webos: '6.4.0', lgSupported: false, copy: { supported: false, fails: ['feed'], feeds: [], feed: '', delay: 100, volumeCap: 100 } })
@@ -49,7 +50,13 @@ window.UA_DEMO = function (args, cb) {
         else if (a === 'off') { s.state = 'off'; s.hook = false; s.owners = []; s.usbOutput = false; s.soundOutput = s.prevOutput; cb(true, 'USB sound is off, and the TV is as LG ships it.\n', ''); }
         else if (a === 'output') { s.output = args.split(' ')[1]; cb(true, 'Switched.\n', ''); }
         else if (a === 'volume') { s.copy.volume = +args.split(' ')[1]; cb(true, 'Volume for this USB device: ' + s.copy.volume + '%.\n', ''); }
-        else if (a === 'set') { var kv = args.split(' '); if (kv[1] === 'delay') { s.copy.delay = +kv[2]; } cb(true, 'Saved: ' + kv[1] + ' ' + kv[2] + '.\n', ''); }
+        else if (a === 'set') {
+            var kv = args.split(' ');
+            if (kv[1] === 'delay') { s.copy.delay = +kv[2]; }
+            if (kv[1] === 'channels') { s.copy.channels = kv[2]; }
+            if (kv[1] === 'follow') { s.copy.follow = kv[2] === 'on'; }
+            cb(true, 'Saved: ' + kv[1] + ' ' + kv[2] + '.\n', '');
+        }
         else if (a === 'find-feed') { s.copy.feedFound = true; cb(true, 'The TV\'s sound is on feed hw:0,13.  Speakers + USB copies that one.\n', ''); }
         else if (a === 'use') { s.usbOutput = true; s.soundOutput = 'usb_speaker'; cb(true, 'The sound now goes to ' + s.device.name + '.\n', ''); }
         else if (a === 'update-check') {

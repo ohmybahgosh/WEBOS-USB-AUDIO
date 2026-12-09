@@ -29,7 +29,7 @@ setup() {
     export UA_MOUNT="$HERE/fakebin/mount" UA_UMOUNT="$HERE/fakebin/umount" UA_SP_WAIT=0
     export UA_ARECORD="$HERE/fakebin/arecord" UA_APLAY="$HERE/fakebin/aplay" UA_ALSALOOP="$HERE/fakebin/alsaloop" UA_AMIXER="$HERE/fakebin/amixer"
     export UA_NOCOPY=1 UA_COPY_RETRY=0
-    unset UA_COPY_ONCE FAKE_ALSALOOP_FAIL FAKE_ARECORD_FAIL FAKE_COPY_SECS
+    unset UA_COPY_ONCE FAKE_ALSALOOP_FAIL FAKE_ARECORD_FAIL FAKE_COPY_SECS FAKE_UNDERRUNS
     unset FAKE_MOUNT_FAIL FAKE_SP_NONE FAKE_RESCAN_IGNORED
     unset FAKE_SUB_HOLD UA_WATCH_TRIES UA_WATCH_RETRY
     unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
@@ -1042,10 +1042,13 @@ test_copy_engine_alsaloop() {
     run on
     usb_dac
     FAKE_COPY_SECS=6 copy_run_once
-    check "alsaloop ran" eval "audio_log | grep -q '^alsaloop -C plughw:0,13 -P plughw:2,0 -f S16_LE -r 48000 -c 2 -t 100000 -S 5'"
+    check "alsaloop ran" eval "audio_log | grep -q '^alsaloop -C plughw:0,13 -P ua_play -f S16_LE -r 48000 -c 2 -t 100000 -S 5'"
+    check "through its own ALSA config" grep -q 'tmp/usb-audio/asound.conf' "$UA_ROOT/.alsa-config-used"
+    check "hardware volume, no softvol" eval "! grep -q softvol '$UA_ROOT/tmp/usb-audio/asound.conf'"
+    check "faded in from 0" eval "audio_log | grep -q 'sset PCM 0%'"
     check "volume 30%" eval "audio_log | grep -q \"sset PCM 30%\""
     check "no pipe" eval "! audio_log | grep -q '^aplay'"
-    check "state playing" grep -q "playing card=2 feed=0,13 engine=alsaloop" "$UA_ROOT/tmp/usb-audio/copy.state"
+    check "state playing" grep -q "playing card=2 feed=0,13 engine=alsaloop format=S16_LE delay=100 channels=stereo volume=hardware follow=off" "$UA_ROOT/tmp/usb-audio/copy.state"
 }
 test_copy_engine_falls_back() {
     old_tv
@@ -1056,7 +1059,7 @@ test_copy_engine_falls_back() {
     check "logged" grep -q copy-engine "$(DATA)/log"
     : > "$UA_ROOT/.audio.log"
     FAKE_COPY_SECS=1 copy_run_once
-    check "aplay ran" eval "audio_log | grep -q '^aplay -q -D plughw:2,0 -t raw -f S16_LE'"
+    check "aplay ran" eval "audio_log | grep -q '^aplay -D ua_play -t raw -f S16_LE'"
     check "arecord ran" eval "audio_log | grep -q '^arecord -q -D plughw:0,13 -t raw'"
     check "no alsaloop" eval "! audio_log | grep -q '^alsaloop'"
 }
@@ -1101,15 +1104,96 @@ test_copy_volume() {
     json
     check "json volume" is "$(field copy.volume)" 40
 }
-test_copy_volume_no_control() {
+test_copy_volume_software() {
     old_tv
     run on
     usb_dac nomixer
     run volume 50
-    check "fails" test "$RC" != 0
-    check "says use its buttons" has "buttons or knob"
+    check "exit 0" is "$RC" 0
+    check "saved" grep -qx "vol_1b3f_2008=50" "$(DATA)/copy.conf"
+    FAKE_COPY_SECS=6 copy_run_once
+    check "softvol in the config" grep -q 'type softvol' "$UA_ROOT/tmp/usb-audio/asound.conf"
+    check "on the USB card" grep -q 'card 2' "$UA_ROOT/tmp/usb-audio/asound.conf"
+    check "warmed up first" test -f "$UA_ROOT/.softvol"
+    check "to 0, then 50" eval "audio_log | grep -q \"sset USB Audio Copy 0%\" && audio_log | grep -q \"sset USB Audio Copy 50%\""
+    check "state says software" grep -q "volume=software" "$UA_ROOT/tmp/usb-audio/copy.state"
     json
-    check "json volume null" is "$(field copy.volume)" null
+    check "json volume" is "$(field copy.volume)" 50
+    check "json kind" is "$(field copy.volumeKind)" '"software"'
+    check "json control" is "$(field copy.volumeControl)" true
+}
+test_copy_channels() {
+    old_tv
+    run on
+    usb_dac
+    run set channels swap
+    check "saved per device" grep -qx "chan_1b3f_2008=swap" "$(DATA)/copy.conf"
+    FAKE_COPY_SECS=6 copy_run_once
+    check "swapped" grep -q 'ttable { 0 { 1 1 } 1 { 0 1 } }' "$UA_ROOT/tmp/usb-audio/asound.conf"
+    run set channels mono
+    FAKE_COPY_SECS=6 copy_run_once
+    check "mono" grep -q 'ttable { 0 { 0 0.5 1 0.5 } 1 { 0 0.5 1 0.5 } }' "$UA_ROOT/tmp/usb-audio/asound.conf"
+    run set channels sideways
+    check "refused" test "$RC" != 0
+    json
+    check "json channels" is "$(field copy.channels)" '"mono"'
+}
+test_copy_follow_tv() {
+    old_tv
+    run on
+    usb_dac
+    echo 12 > "$UA_ROOT/.tv-volume"
+    printf '{"volume":20,"muted":false}\n{"volume":20,"muted":true}\n' > "$UA_ROOT/.tv-volume-events"
+    run set follow on
+    run volume 70
+    check "volume refused while following" test "$RC" != 0
+    FAKE_COPY_SECS=6 copy_run_once
+    check "starts at the TV's volume x2" eval "audio_log | grep -q 'sset PCM 24%'"
+    check "follows a change" eval "audio_log | grep -q 'sset PCM 40%'"
+    check "mute is 0" eval "audio_log | grep 'sset PCM' | tail -n 1 | grep -q '0%'"
+    check "subscribed" called "com.webos.audio/getVolume"
+    run set followgain 100
+    run set follow off
+    json
+    check "json follow off" is "$(field copy.follow)" false
+    check "json gain" is "$(field copy.followGain)" 100
+}
+test_copy_follow_capped() {
+    old_tv
+    run on
+    usb_dac
+    echo 45 > "$UA_ROOT/.tv-volume"
+    run set follow on
+    run set volcap 60
+    FAKE_COPY_SECS=6 copy_run_once
+    check "capped at 60" eval "audio_log | grep -q 'sset PCM 60%'"
+    check "never above" eval "! audio_log | grep -q 'sset PCM 90%'"
+}
+test_copy_heals() {
+    old_tv
+    run on
+    usb_dac
+    run set engine pipe
+    FAKE_UNDERRUNS=5 FAKE_COPY_SECS=6 copy_run_once
+    check "delay raised for this device" grep -qx "delay_1b3f_2008=140" "$(DATA)/copy.conf"
+    check "logged" grep -q "copy-healed 100 -> 140 ms" "$(DATA)/log"
+    check "counted" test -s "$UA_ROOT/tmp/usb-audio/copy.healed"
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=6 copy_run_once
+    check "next run uses it" eval "audio_log | grep -q -- '--buffer-time=140000'"
+    json
+    check "json delay is the device's" is "$(field copy.delay)" 140
+    check "json healed" is "$(field copy.healed)" 1
+}
+test_copy_heal_stops_at_max() {
+    old_tv
+    run on
+    usb_dac
+    run set engine pipe
+    run set delay 400
+    FAKE_UNDERRUNS=9 FAKE_COPY_SECS=6 copy_run_once
+    check "not above 400" grep -qx "delay_1b3f_2008=400" "$(DATA)/copy.conf"
+    check "no heal logged" eval "! grep -q copy-healed '$(DATA)/log'"
 }
 test_copy_settings() {
     old_tv
@@ -1156,7 +1240,7 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped \
     p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check \
     copy_old_tv_on copy_old_tv_no_feed copy_chosen_on_lg_tv copy_switch_from_lg copy_switch_to_lg copy_off copy_restart_apply copy_uninstall \
-    copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_silent copy_volume copy_volume_no_control copy_settings copy_conf_not_run copy_never_killall; do
+    copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_silent copy_volume copy_volume_software copy_channels copy_follow_tv copy_follow_capped copy_heals copy_heal_stops_at_max copy_settings copy_conf_not_run copy_never_killall; do
     t "$c" "test_$c"
 done
 

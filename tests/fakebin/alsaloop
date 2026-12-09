@@ -1,5 +1,6 @@
 #!/bin/sh
 # Stands in for alsaloop in the tests.  FAKE_ALSALOOP_FAIL: stops at once
 printf 'alsaloop %s\n' "$*" >> "$UA_ROOT/.audio.log"
+printf '%s\n' "${ALSA_CONFIG_PATH:-}" > "$UA_ROOT/.alsa-config-used"
 [ -n "${FAKE_ALSALOOP_FAIL:-}" ] && { echo "alsaloop: playback open error: Invalid argument" >&2; exit 1; }
 sleep "${FAKE_COPY_SECS:-4}"
