@@ -29,7 +29,7 @@ setup() {
     export UA_MOUNT="$HERE/fakebin/mount" UA_UMOUNT="$HERE/fakebin/umount" UA_SP_WAIT=0
     export UA_ARECORD="$HERE/fakebin/arecord" UA_APLAY="$HERE/fakebin/aplay" UA_ALSALOOP="$HERE/fakebin/alsaloop" UA_AMIXER="$HERE/fakebin/amixer"
     export UA_NOCOPY=1 UA_COPY_RETRY=0
-    unset UA_COPY_ONCE FAKE_ALSALOOP_FAIL FAKE_ARECORD_FAIL FAKE_COPY_SECS FAKE_UNDERRUNS
+    unset UA_COPY_ONCE FAKE_ALSALOOP_FAIL FAKE_ARECORD_FAIL FAKE_COPY_SECS FAKE_UNDERRUNS UA_UACOPY FAKE_UACOPY_EXIT
     unset FAKE_MOUNT_FAIL FAKE_SP_NONE FAKE_RESCAN_IGNORED
     unset FAKE_SUB_HOLD UA_WATCH_TRIES UA_WATCH_RETRY
     unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
@@ -337,6 +337,30 @@ test_off() {
     check "state folder gone" test ! -e "$(DATA)"
     json
     check "state off" is "$(field state)" '"off"'
+}
+test_off_safe_volume() {
+    run on
+    plug
+    echo usb_speaker > "$UA_ROOT/.sound"
+    echo 40 > "$UA_ROOT/.tv-volume"
+    : > "$UA_ROOT/.luna.log"
+    run off
+    check "exit 0" is "$RC" 0
+    check "volume lowered" is "$(cat "$UA_ROOT/.tv-volume")" 10
+    _m=$(grep -n 'muteFlag":true' "$UA_ROOT/.luna.log" | awk -F: 'NR == 1 { print $1 }')
+    _s=$(grep -n setSystemSettings "$UA_ROOT/.luna.log" | awk -F: 'NR == 1 { print $1 }')
+    check "muted before switching" test "${_m:-99}" -lt "${_s:-0}"
+    check "unmuted after" test ! -e "$UA_ROOT/.tv-muted"
+}
+test_off_quiet_volume_kept() {
+    run on
+    plug
+    echo usb_speaker > "$UA_ROOT/.sound"
+    echo 6 > "$UA_ROOT/.tv-volume"
+    : > "$UA_ROOT/.tv-muted"
+    run off
+    check "quiet one kept" is "$(cat "$UA_ROOT/.tv-volume")" 6
+    check "stays muted" test -e "$UA_ROOT/.tv-muted"
 }
 test_off_default_speaker() {
     run on
@@ -913,6 +937,7 @@ feeds_c2() {
 **** List of CAPTURE Hardware Devices ****
 card 0: o22 [o22], device 9: o22 Capture 9 [o22 Capture 9]
 card 0: o22 [o22], device 10: o22 Capture 10 [o22 Capture 10]
+card 0: o22 [o22], device 12: o22 Capture 12 [o22 Capture 12]
 card 0: o22 [o22], device 13: o22 Capture 13 [o22 Capture 13]
 card 0: o22 [o22], device 14: Mic Capture [Mic Capture]
 EOF
@@ -955,7 +980,7 @@ test_copy_old_tv_on() {
     check "lg unsupported" is "$(field lgSupported)" false
     check "supported" is "$(field supported)" true
     check "copy supported" is "$(field copy.supported)" true
-    check "feed is 0,13 first" is "$(field copy.feed)" '"0,13"'
+    check "feed is 0,12 first" is "$(field copy.feed)" '"0,12"'
     check "mic left out" lacks "Mic Capture"
 }
 test_copy_old_tv_no_feed() {
@@ -1042,13 +1067,13 @@ test_copy_engine_alsaloop() {
     run on
     usb_dac
     FAKE_COPY_SECS=6 copy_run_once
-    check "alsaloop ran" eval "audio_log | grep -q '^alsaloop -C plughw:0,13 -P ua_play -f S16_LE -r 48000 -c 2 -t 100000 -S 5'"
+    check "alsaloop ran" eval "audio_log | grep -q '^alsaloop -C plughw:0,12 -P ua_play -f S16_LE -r 48000 -c 2 -t 100000 -S 5'"
     check "through its own ALSA config" grep -q 'tmp/usb-audio/asound.conf' "$UA_ROOT/.alsa-config-used"
     check "hardware volume, no softvol" eval "! grep -q softvol '$UA_ROOT/tmp/usb-audio/asound.conf'"
     check "faded in from 0" eval "audio_log | grep -q 'sset PCM 0%'"
     check "volume 30%" eval "audio_log | grep -q \"sset PCM 30%\""
     check "no pipe" eval "! audio_log | grep -q '^aplay'"
-    check "state playing" grep -q "playing card=2 feed=0,13 engine=alsaloop format=S16_LE delay=100 channels=stereo volume=hardware follow=off" "$UA_ROOT/tmp/usb-audio/copy.state"
+    check "state playing" grep -q "playing card=2 feed=0,12 engine=alsaloop format=S16_LE delay=100 channels=stereo volume=hardware follow=off" "$UA_ROOT/tmp/usb-audio/copy.state"
 }
 test_copy_engine_falls_back() {
     old_tv
@@ -1060,7 +1085,7 @@ test_copy_engine_falls_back() {
     : > "$UA_ROOT/.audio.log"
     FAKE_COPY_SECS=1 copy_run_once
     check "aplay ran" eval "audio_log | grep -q '^aplay -D ua_play -t raw -f S16_LE'"
-    check "arecord ran" eval "audio_log | grep -q '^arecord -q -D plughw:0,13 -t raw'"
+    check "arecord ran" eval "audio_log | grep -q '^arecord -q -D plughw:0,12 -t raw'"
     check "no alsaloop" eval "! audio_log | grep -q '^alsaloop'"
 }
 test_copy_waits_without_device() {
@@ -1081,6 +1106,33 @@ test_copy_find_feed() {
     json
     check "feed used" is "$(field copy.feed)" '"0,10"'
     check "feed found" is "$(field copy.feedFound)" true
+}
+test_copy_find_feed_skips_slow() {
+    old_tv
+    run on
+    printf '0,12\n0,13\n' > "$UA_ROOT/.feeds-live"
+    echo 0,12 > "$UA_ROOT/.feeds-slow"
+    UA_FEED_SLOW_CS=50 run find-feed
+    check "exit 0" is "$RC" 0
+    check "says skipped" has "skipped: hw:0,12"
+    check "picked the full speed one" grep -qx "feed=0,13" "$(DATA)/copy.conf"
+}
+# A feed whose position stops moving while the copy runs
+stall_feed() {
+    mkdir -p "$UA_ROOT/proc/asound/card0/pcm$1c/sub0"
+    printf 'state: RUNNING\nhw_ptr      : 4096\nappl_ptr    : 4096\n' > "$UA_ROOT/proc/asound/card0/pcm$1c/sub0/status"
+}
+test_copy_feed_stall_switches() {
+    old_tv
+    run on
+    usb_dac
+    stall_feed 12
+    FAKE_COPY_SECS=10 copy_run_once
+    check "marked slow" grep -qx "0,12" "$UA_ROOT/tmp/usb-audio/feed.slow"
+    check "logged" grep -q "feed-slow hw:0,12" "$(DATA)/log"
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=4 copy_run_once
+    check "next feed" eval "audio_log | grep -q 'plughw:0,13'"
 }
 test_copy_find_feed_silent() {
     old_tv
@@ -1142,32 +1194,162 @@ test_copy_follow_tv() {
     old_tv
     run on
     usb_dac
+    run volume 30
     echo 12 > "$UA_ROOT/.tv-volume"
-    printf '{"volume":20,"muted":false}\n{"volume":20,"muted":true}\n' > "$UA_ROOT/.tv-volume-events"
+    printf '{"volumeStatus":{"volume":15,"muteStatus":false}}\n{"volumeStatus":{"volume":15,"muteStatus":true}}\n' > "$UA_ROOT/.tv-volume-events"
     run set follow on
     run volume 70
     check "volume refused while following" test "$RC" != 0
     FAKE_COPY_SECS=6 copy_run_once
-    check "starts at the TV's volume x2" eval "audio_log | grep -q 'sset PCM 24%'"
-    check "follows a change" eval "audio_log | grep -q 'sset PCM 40%'"
-    check "mute is 0" eval "audio_log | grep 'sset PCM' | tail -n 1 | grep -q '0%'"
-    check "subscribed" called "com.webos.audio/getVolume"
-    run set followgain 100
+    check "subscribed to master" called "master/getVolume"
+    # 30% is -31.5 dB; 3 TV steps up at 2 dB each is -25.5 dB
+    check "moves in dB from its own level" eval "audio_log | grep -q -- 'sset PCM -- -25.5dB'"
+    check "mute is 0" eval "audio_log | grep 'sset PCM' | tail -n 1 | grep -q ' 0%'"
+    run set followstep 4
+    run set followstep 9
+    check "step range" test "$RC" != 0
     run set follow off
     json
     check "json follow off" is "$(field copy.follow)" false
-    check "json gain" is "$(field copy.followGain)" 100
+    check "json step" is "$(field copy.followStep)" 4
+}
+test_copy_follow_old_tv() {
+    old_tv
+    : > "$UA_ROOT/.tv-old"
+    run on
+    usb_dac
+    run set follow on
+    FAKE_COPY_SECS=6 copy_run_once
+    check "falls back to com.webos.audio" called "com.webos.audio/getVolume"
 }
 test_copy_follow_capped() {
     old_tv
     run on
     usb_dac
-    echo 45 > "$UA_ROOT/.tv-volume"
+    run volume 30
+    echo 10 > "$UA_ROOT/.tv-volume"
+    printf '{"volumeStatus":{"volume":40,"muteStatus":false}}\n' > "$UA_ROOT/.tv-volume-events"
     run set follow on
     run set volcap 60
     FAKE_COPY_SECS=6 copy_run_once
     check "capped at 60" eval "audio_log | grep -q 'sset PCM 60%'"
-    check "never above" eval "! audio_log | grep -q 'sset PCM 90%'"
+    check "never above" test "$(cat "$UA_ROOT/.mixer-pct")" -le 60
+}
+# The copier, as the app ships it
+with_copier() { export UA_UACOPY="$HERE/fakebin/uacopy"; }
+test_copy_uacopy_engine() {
+    old_tv
+    with_copier
+    run on
+    usb_dac
+    FAKE_COPY_SECS=6 copy_run_once
+    check "copier ran" eval "audio_log | grep -q 'uacopy -C 0,12 -P 2,0 -c .*uacopy.conf -s .*uacopy.status -d 100'"
+    check "alsaloop not used" eval "! audio_log | grep -q '^alsaloop'"
+    check "settings written" eval "audio_log | grep -q 'uacopy.conf eq=flat'"
+    check "state says uacopy" grep -q "engine=uacopy" "$UA_ROOT/tmp/usb-audio/copy.state"
+}
+test_copy_uacopy_settings() {
+    old_tv
+    with_copier
+    run on
+    usb_dac
+    run set eq voice
+    check "eq ok" is "$RC" 0
+    run set boost 6
+    run set balance -20
+    run set night on
+    run set channels mono
+    FAKE_COPY_SECS=3 copy_run_once
+    for _l in eq=voice boost=6 balance=-20 night=on channels=mono; do
+        check "conf $_l" eval "audio_log | grep -q 'uacopy.conf $_l'"
+    done
+    check "kept for the device" grep -qx "eq_1b3f_2008=voice" "$(DATA)/copy.conf"
+    run set eq loud
+    check "bad preset refused" test "$RC" != 0
+    run set boost 13
+    check "boost range" test "$RC" != 0
+    run set balance 101
+    check "balance range" test "$RC" != 0
+    json
+    check "json eq" is "$(field copy.eq)" '"voice"'
+    check "json boost" is "$(field copy.boost)" 6
+    check "json balance" is "$(field copy.balance)" -20
+    check "json night" is "$(field copy.night)" true
+    check "json copier" is "$(field copy.copier)" true
+}
+test_copy_uacopy_custom_eq() {
+    old_tv
+    with_copier
+    run on
+    usb_dac
+    run set bands 'PK:1000:3:1,LS:100:-2.5:0.7'
+    check "bands ok" is "$RC" 0
+    check "eq is custom" grep -qx "eq_1b3f_2008=custom" "$(DATA)/copy.conf"
+    run set bands 'XX:1000:3:1'
+    check "bad type refused" test "$RC" != 0
+    run set bands 'PK:1000:30:1'
+    check "gain range" test "$RC" != 0
+    run set bands 'PK:1000:3:1;reboot'
+    check "junk refused" test "$RC" != 0
+    run set eqfile relative.txt
+    check "relative path refused" test "$RC" != 0
+    printf 'Preamp: -4.1 dB\nFilter 1: ON PK Fc 100 Hz Gain 3 dB Q 0.7\n' > "$T/ParametricEQ.txt"
+    run set eqfile "$T/ParametricEQ.txt"
+    check "eqfile ok" is "$RC" 0
+    FAKE_COPY_SECS=3 copy_run_once
+    check "conf has the file" eval "audio_log | grep -q 'uacopy.conf eqfile=$T/ParametricEQ.txt'"
+    check "and the bands" eval "audio_log | grep -q 'uacopy.conf bands=PK:1000:3:1,LS:100:-2.5:0.7'"
+}
+test_copy_uacopy_stall() {
+    old_tv
+    with_copier
+    run on
+    usb_dac
+    FAKE_UACOPY_EXIT=3 copy_run_once
+    check "feed marked slow" grep -qx "0,12" "$UA_ROOT/tmp/usb-audio/feed.slow"
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=3 copy_run_once
+    check "next feed" eval "audio_log | grep -q 'uacopy -C 0,13'"
+}
+test_copy_uacopy_cant_open() {
+    old_tv
+    with_copier
+    run on
+    usb_dac
+    FAKE_UACOPY_EXIT=2 copy_run_once
+    check "noted" test -e "$UA_ROOT/tmp/usb-audio/copy.nouacopy"
+    check "logged" grep -q "copy-engine the copier couldn't open" "$(DATA)/log"
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=3 copy_run_once
+    check "alsaloop now" eval "audio_log | grep -q '^alsaloop'"
+}
+test_copy_uacopy_soft_volume() {
+    old_tv
+    with_copier
+    run on
+    usb_dac nomixer
+    run volume 50
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=4 copy_run_once
+    check "starts muted" eval "audio_log | grep -q 'uacopy.conf vol=mute'"
+    check "fades to 50% (-20 dB)" eval "audio_log | grep -q 'uacopy.conf vol=-20.0'"
+    check "no softvol" eval "! audio_log | grep -q 'USB Audio Copy'"
+}
+test_copy_measure() {
+    old_tv
+    with_copier
+    run on
+    run measure
+    check "exit 0" is "$RC" 0
+    check "every feed" has "== hw:0,13"
+    check "speed" has "frames_per_second 48000"
+    run measure 0,12
+    check "one feed" lacks "== hw:0,13"
+    run measure 'x;y'
+    check "bad feed refused" test "$RC" != 0
+    unset UA_UACOPY
+    run measure
+    check "no copier" has "no copier"
 }
 test_copy_heals() {
     old_tv
@@ -1232,7 +1414,7 @@ test_copy_never_killall() {
 
 for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
-    off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
+    off off_safe_volume off_quiet_volume_kept off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
     restart_apply restart_without_hook apply_no_settings apply_configd_late apply_firmware_changed \
     uninstall uninstall_no_storage uninstall_during_update uninstall_ssh_never uninstall_tivibro_stays app_update_refreshes_copy copy_from_tivibro copy_needs_helper \
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
@@ -1240,7 +1422,7 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped \
     p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check \
     copy_old_tv_on copy_old_tv_no_feed copy_chosen_on_lg_tv copy_switch_from_lg copy_switch_to_lg copy_off copy_restart_apply copy_uninstall \
-    copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_silent copy_volume copy_volume_software copy_channels copy_follow_tv copy_follow_capped copy_heals copy_heal_stops_at_max copy_settings copy_conf_not_run copy_never_killall; do
+    copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_skips_slow copy_feed_stall_switches copy_find_feed_silent copy_volume copy_volume_software copy_channels copy_follow_tv copy_follow_old_tv copy_follow_capped copy_uacopy_engine copy_uacopy_settings copy_uacopy_custom_eq copy_uacopy_stall copy_uacopy_cant_open copy_uacopy_soft_volume copy_measure copy_heals copy_heal_stops_at_max copy_settings copy_conf_not_run copy_never_killall; do
     t "$c" "test_$c"
 done
 

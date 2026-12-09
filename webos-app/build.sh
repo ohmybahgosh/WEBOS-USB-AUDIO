@@ -19,6 +19,10 @@ cp -R "$HERE/src/." "$DIST/"
 cp "$ROOT/usb-audio.sh" "$ROOT/ua.js" "$ROOT/update.js" "$ROOT/CHANGELOG.md" "$DIST/assets/"
 chmod 755 "$DIST/assets/usb-audio.sh"
 cp "$ROOT/LICENSE" "$DIST/LICENSE" 2>/dev/null || true
+# The copier for speakers + USB (copier/), built for the TV by copier/build.sh
+cp "$ROOT/copier/bin/uacopy-armv7" "$DIST/assets/uacopy"
+chmod 755 "$DIST/assets/uacopy"
+cp "$ROOT/copier/tinyalsa/NOTICE" "$DIST/LICENSE-tinyalsa"
 
 # fetch NAME VERSION FILE-IN-PACKAGE SHA256 CACHE-NAME: one file from npm,
 # kept only if its checksum matches

@@ -281,3 +281,8 @@ footer { bottom: 44px; left: 100px; right: 100px; font-size: 26px; }
 /* Speakers + USB: a value changed with LEFT and RIGHT on its row */
 .adj { flex: none; font-family: "DejaVu Sans Mono", "Liberation Mono", Menlo, Consolas, monospace; font-size: 34px; font-weight: 700; color: #c4b5fd; white-space: nowrap; }
 .btn.disabled .adj { color: #878196; }
+.eqtab { width: 100%; border-collapse: collapse; }
+.eqtab td { padding: 14px 24px; font-size: 34px; }
+.eqtab td.adj { text-align: right; }
+.eqtab tr.sel td { background: rgba(196, 181, 253, .16); }
+.eqtab tr.sel td:first-child { box-shadow: inset 6px 0 0 #c4b5fd; }

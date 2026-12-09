@@ -74,6 +74,25 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
         else printf '{\n    "subscribed": false,\n    "returnValue": true,\n    "profiles": {\n        "audioRenderer": {\n            "support": true,\n            "enableUsbSoundOutput": %s\n        }\n    }\n}\n' "$(cat "$UA_ROOT/.sp-state" 2>/dev/null || echo false)"; fi ;;
     # LG's volume: $UA_ROOT/.tv-volume holds the answer's volume, .tv-muted
     # makes it muted; the subscription sends each line of .tv-volume-events
+    # .tv-old: a TV without master/getVolume (webOS 4)
+    *master/getVolume*) [ -f "$UA_ROOT/.tv-old" ] && { echo '{"returnValue":false}'; exit 0; }
+        case "$*" in
+            *subscribe*)
+                printf '{"returnValue":true,"volumeStatus":{"volume":%s,"muteStatus":false}}\n' "$(cat "$UA_ROOT/.tv-volume" 2>/dev/null || echo 10)"
+                if [ -f "$UA_ROOT/.tv-volume-events" ]; then cat "$UA_ROOT/.tv-volume-events"; fi
+                sleep "${FAKE_COPY_SECS:-4}"
+                exit 0 ;;
+            *)
+                if [ -f "$UA_ROOT/.tv-muted" ]; then m=true; else m=false; fi
+                printf '{"returnValue":true,"volumeStatus":{"volume":%s,"muteStatus":%s,"soundOutput":"tv_speaker"}}\n' "$(cat "$UA_ROOT/.tv-volume" 2>/dev/null || echo 10)" "$m"
+                exit 0 ;;
+        esac ;;
+    *master/setVolume*|*com.webos.audio/setVolume*)
+        v=$(printf '%s' "$*" | sed -n 's/.*"volume":\([0-9]*\).*/\1/p'); echo "$v" > "$UA_ROOT/.tv-volume"
+        echo '{"returnValue":true}' ;;
+    *master/muteVolume*|*com.webos.audio/setMuted*)
+        case "$*" in *true*) : > "$UA_ROOT/.tv-muted" ;; *) rm -f "$UA_ROOT/.tv-muted" ;; esac
+        echo '{"returnValue":true}' ;;
     *com.webos.audio/getVolume*subscribe*)
         printf '{"volume":%s,"muted":false,"returnValue":true}\n' "$(cat "$UA_ROOT/.tv-volume" 2>/dev/null || echo 10)"
         if [ -f "$UA_ROOT/.tv-volume-events" ]; then cat "$UA_ROOT/.tv-volume-events"; fi

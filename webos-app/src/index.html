@@ -27,6 +27,7 @@
     <section class="actions" id="actions">
       <nav class="tabs" id="tabs">
         <span class="tab" tabindex="0" data-tab="sound">Sound</span>
+        <span class="tab" tabindex="0" data-tab="tune" id="tune-tab" style="display:none">Tune</span>
         <span class="tab" tabindex="0" data-tab="test">Test</span>
         <span class="tab" tabindex="0" data-tab="more">More</span>
       </nav>
@@ -37,10 +38,17 @@
       <div class="btn" tabindex="0" data-tab="sound" data-action="vol" data-adjust="vol" id="vol-row" style="display:none"><span>USB volume<small id="vol-hint"></small></span> <span class="adj" id="vol-val"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="delay" data-adjust="delay" id="delay-row" style="display:none"><span>Audio delay<small id="delay-hint"></small></span> <span class="adj" id="delay-val"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="follow" id="follow-row" style="display:none"><span>Follow the TV volume<small id="follow-hint"></small></span> <span class="tog" id="tog-follow"></span></div>
-      <div class="btn" tabindex="0" data-tab="sound" data-action="chan" id="chan-row" style="display:none"><span>Channels<small id="chan-hint"></small></span> <span class="adj" id="chan-val"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="findfeed" id="feed-row" style="display:none"><span>Find the TV's sound<small id="feed-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="where"><span>Where to find it<small id="where-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="works"><span>What works<small>headsets, speakers and DACs, codecs, lip sync</small></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="eq" data-adjust="eq" id="eq-row"><span>Equalizer<small id="eq-hint"></small></span> <span class="adj" id="eq-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="boost" data-adjust="boost" id="boost-row"><span>Boost<small id="boost-hint"></small></span> <span class="adj" id="boost-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="balance" data-adjust="balance" id="balance-row"><span>Balance<small id="balance-hint"></small></span> <span class="adj" id="balance-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="night" id="night-row"><span>Night mode<small id="night-hint"></small></span> <span class="tog" id="tog-night"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="chan" id="chan-row"><span>Channels<small id="chan-hint"></small></span> <span class="adj" id="chan-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="step" data-adjust="step" id="step-row"><span>Follow step<small id="step-hint"></small></span> <span class="adj" id="step-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="cap" data-adjust="cap" id="cap-row"><span>Volume limit<small id="cap-hint"></small></span> <span class="adj" id="cap-val"></span></div>
+      <div class="btn" tabindex="0" data-tab="tune" data-action="quality" id="quality-row"><span>Sound quality<small id="quality-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="test" data-action="test"><span>Test sound<small id="test-hint">a 3 second tone through the current Sound Out</small></span></div>
       <div class="btn" tabindex="0" data-tab="test" data-action="left"><span>Left only<small>checks the left and right channels aren't swapped</small></span></div>
       <div class="btn" tabindex="0" data-tab="test" data-action="right"><span>Right only<small>the same tone, right side only</small></span></div>

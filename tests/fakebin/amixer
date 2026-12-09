@@ -1,13 +1,30 @@
 #!/bin/sh
 # Stands in for amixer in the tests.  $UA_ROOT/.mixer-ctl: the USB card's
 # control name (none: no hardware volume control).  The software volume
-# ("USB Audio Copy") exists once aplay opened ua_play (.softvol).
+# ("USB Audio Copy") exists once aplay opened ua_play (.softvol).  The level
+# is kept in .mixer-pct: 0-100%, -45 to 0 dB in 30 even steps.
 printf 'amixer %s\n' "$*" >> "$UA_ROOT/.audio.log"
 ctl=$(cat "$UA_ROOT/.mixer-ctl" 2>/dev/null)
+pct=$(cat "$UA_ROOT/.mixer-pct" 2>/dev/null || echo 100)
+show() {
+    st=$(( (pct * 30 + 50) / 100 ))
+    db=$(awk -v s="$st" 'BEGIN { printf "%.2f", -45 + s * 1.5 }')
+    printf "Simple mixer control '%s',0\n  Capabilities: pvolume pswitch\n  Playback channels: Front Left - Front Right\n  Limits: Playback 0 - 30\n  Front Left: Playback %s [%s%%] [%sdB] [on]\n" "$1" "$st" "$pct" "$db"
+}
+set_level() {
+    case "$1" in
+        *dB) pct=$(awk -v d="${1%dB}" 'BEGIN { s = int((d + 45) / 1.5 + 0.5); if (s < 0) s = 0; if (s > 30) s = 30; printf "%d", s * 100 / 30 }') ;;
+        *%) pct=${1%\%} ;;
+    esac
+    echo "$pct" > "$UA_ROOT/.mixer-pct"
+}
+last=''
+for a in "$@"; do last=$a; done
 case " $* " in
     *" scontrols "*) [ -n "$ctl" ] && printf "Simple mixer control '%s',0\n" "$ctl"; exit 0 ;;
-    *" sget "*) [ -n "$ctl" ] && printf "Simple mixer control '%s',0\n  Capabilities: pvolume pswitch\n  Playback channels: Front Left - Front Right\n" "$ctl"; exit 0 ;;
-    *" sset USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; exit 0 ;;
-    *" sset "*) [ -n "$ctl" ] || exit 1; exit 0 ;;
+    *" sget USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; show "USB Audio Copy"; exit 0 ;;
+    *" sget "*) [ -n "$ctl" ] && show "$ctl"; exit 0 ;;
+    *" sset USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; set_level "$last"; exit 0 ;;
+    *" sset "*) [ -n "$ctl" ] || exit 1; set_level "$last"; exit 0 ;;
 esac
 exit 0

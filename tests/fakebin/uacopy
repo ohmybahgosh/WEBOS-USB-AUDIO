@@ -1,0 +1,30 @@
+#!/bin/sh
+# Stands in for the copier (copier/uacopy.c) in the tests.  Logs its
+# arguments and settings file, writes a status file, and runs for
+# FAKE_COPY_SECS.  FAKE_UACOPY_EXIT: end at once with that code (2: a device
+# it couldn't open, 3: a stalled feed).  FAKE_UNDERRUNS: underruns to report.
+printf 'uacopy %s\n' "$*" >> "$UA_ROOT/.audio.log"
+# -M FEED: a measurement
+if [ "$1" = -M ]; then
+    printf 'feed hw:%s\nformat S32_LE\nrate 48000\nframes_per_second 48000\npeak_dbfs -6.0\nrms_dbfs -21.0\nbits_below_24 yes\n' "$2"
+    exit 0
+fi
+conf='' status=''
+while [ $# -gt 0 ]; do
+    case "$1" in -c) conf=$2; shift ;; -s) status=$2; shift ;; esac
+    shift
+done
+[ -n "$conf" ] && sed 's/^/uacopy.conf /' "$conf" >> "$UA_ROOT/.audio.log"
+if [ -n "${FAKE_UACOPY_EXIT:-}" ]; then
+    echo "uacopy: fake exit $FAKE_UACOPY_EXIT" >&2
+    exit "$FAKE_UACOPY_EXIT"
+fi
+trap 'printf "uacopy HUP\n" >> "$UA_ROOT/.audio.log"; [ -n "$conf" ] && sed "s/^/uacopy.conf /" "$conf" >> "$UA_ROOT/.audio.log"' HUP
+i=0
+while [ "$i" -lt "${FAKE_COPY_SECS:-4}" ]; do
+    [ -n "$status" ] && printf 'in=hw:0,12 S32_LE 48000\nout=hw:2,0 S16_LE 48000\nframes_per_second=48000\nppm=-12.5\nqueue_ms=60.2\nxruns_out=%s\npeak_in_db=-6.0\npeak_out_db=-7.1\nlimiter_db=0.0\nclips=0\n' \
+        "$(( ${FAKE_UNDERRUNS:-0} * i ))" > "$status"
+    sleep 1
+    i=$((i + 1))
+done
+exit 0

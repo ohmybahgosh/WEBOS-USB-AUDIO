@@ -24,7 +24,7 @@
     // The repo's issue forms.  A link can fill in their fields by id (tv, device, report), so a phone that scans
     // the QR code opens the form with this TV's details already there.  Nothing is sent until the user posts it.
     var ISSUE_NEW = 'https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new';
-    var TABS = ['sound', 'test', 'more'];
+    var TABS = ['sound', 'tune', 'test', 'more'];
 
     var state = null;
     var busy = false;
@@ -241,7 +241,7 @@
         if (copy && on) {
             if (/^error/.test(cp.state || '')) { tips.push(['', T('The copy stopped: {x}.  It tries again by itself.', { x: (cp.state || '').replace(/^error: */, '') })]); }
             if (cp.healed) { tips.push(['', T('The sound crackled, so USB Audio raised the delay to {ms} ms for this device.', { ms: cp.delay })]); }
-            if (cp.follow) { tips.push(['tip', T('The remote sets the USB volume too, at {g}% of the TV\'s.', { g: cp.followGain || 200 })]); }
+            if (cp.follow) { tips.push(['tip', T('The remote sets the USB volume too: {s} dB for each step.', { s: cp.followStep || 2 })]); }
             else if (d.present && cp.volumeKind === 'software') { tips.push(['tip', T('This device has no volume control of its own, so USB Audio uses a software volume: set it here with ◀ ▶.')]); }
             else { tips.push(['tip', T('The USB volume is separate from the TV\'s: set it here with ◀ ▶, or let it follow the TV volume.')]); }
             if (!cp.feedFound) { tips.push(['tip', T('Silence?  Play something, then use Find the TV\'s sound.')]); }
@@ -295,9 +295,9 @@
         $('follow-row').style.display = showCopy ? '' : 'none';
         $('tog-follow').className = 'tog' + (cp.follow ? ' on' : '');
         $('follow-hint').textContent = cp.follow ? T('the remote sets the USB volume too') : T('off: the USB volume is set here');
-        $('chan-row').style.display = showCopy ? '' : 'none';
-        $('chan-val').textContent = chanName(cp.channels);
-        $('chan-hint').textContent = T('OK: stereo, left and right swapped, or mono');
+        $('tune-tab').style.display = showCopy ? '' : 'none';
+        if (!showCopy && tab === 'tune') { tab = 'sound'; current = 0; }
+        renderTune(cp, d);
         $('delay-val').textContent = cp.delay ? '◀ ' + cp.delay + ' ms ▶' : '';
         $('delay-hint').textContent = T('◀ ▶ to line up the USB device with the picture');
         $('feed-hint').textContent = cp.feedFound ? T('using hw:{f}, found with sound playing', { f: cp.feed }) :
@@ -311,6 +311,53 @@
         $('test-hint').textContent = T('a 3 second tone through {out}', { out: outName(s.soundOutput) });
         fitRows();
         if (upd) { updateHint(); }
+    }
+
+    // The Tune tab: the copier's sound settings, for the plugged-in device
+    var EQS = ['flat', 'bass', 'treble', 'voice', 'cinema', 'music', 'loudness', 'custom'];
+    function eqName(e) {
+        return { flat: T('Flat'), bass: T('Bass'), treble: T('Treble'), voice: T('Clear voice'), cinema: T('Cinema'),
+            music: T('Music'), loudness: T('Loudness'), custom: T('Custom') }[e] || T('Flat');
+    }
+    function balName(b) {
+        b = b || 0;
+        return b === 0 ? T('centre') : (b < 0 ? T('left {n}', { n: -b }) : T('right {n}', { n: b }));
+    }
+    function renderTune(cp, d) {
+        var copier = !!cp.copier;
+        var dev = d.present ? T('for {name}', { name: d.name }) : T('plug in a USB headset, speaker or DAC');
+        ['eq', 'boost', 'balance', 'night'].forEach(function (r) {
+            $(r + '-row').className = 'btn' + (copier && d.present ? '' : ' disabled');
+        });
+        $('eq-val').textContent = '◀ ' + eqName(cp.eq) + ' ▶';
+        $('eq-hint').textContent = !copier ? T('needs the copier, which this app version doesn\'t have') :
+            (cp.eq === 'custom' ? T('◀ ▶ presets, OK edits your own bands') : T('◀ ▶ presets, OK for your own bands') + '  ·  ' + dev);
+        $('boost-val').textContent = '◀ +' + (cp.boost || 0) + ' dB ▶';
+        $('boost-hint').textContent = T('for quiet devices; a limiter stops it ever clipping');
+        $('balance-val').textContent = '◀ ' + balName(cp.balance) + ' ▶';
+        $('balance-hint').textContent = T('◀ ▶ moves the sound left or right');
+        $('tog-night').className = 'tog' + (cp.night ? ' on' : '');
+        $('night-hint').textContent = cp.night ? T('on: quiet parts up, loud parts down') : T('off: the full range of the sound');
+        $('chan-val').textContent = chanName(cp.channels);
+        $('chan-hint').textContent = T('OK: stereo, left and right swapped, or mono');
+        $('step-row').style.display = cp.follow ? '' : 'none';
+        $('step-val').textContent = '◀ ' + (cp.followStep || 2) + ' dB ▶';
+        $('step-hint').textContent = T('how far the USB volume moves for each press of the remote');
+        $('cap-val').textContent = '◀ ' + (cp.volumeCap || 100) + '% ▶';
+        $('cap-hint').textContent = T('the USB volume never goes past this');
+        var q = cp.quality;
+        $('quality-row').className = 'btn' + (q ? '' : ' disabled');
+        $('quality-hint').textContent = q ? qualityLine(q) : T('shows here while the copier plays');
+    }
+    // "S32_LE 48000" -> "32-bit 48 kHz"
+    function fmtName(x) {
+        var m = /hw:\S+ (\S+) (\d+)/.exec(x || '');
+        if (!m) { return x || '?'; }
+        var bits = /S16/.test(m[1]) ? '16' : (/S24/.test(m[1]) ? '24' : '32');
+        return T('{b}-bit {k} kHz', { b: bits, k: (m[2] / 1000).toFixed(m[2] % 1000 ? 1 : 0) });
+    }
+    function qualityLine(q) {
+        return fmtName(q.in) + ' → ' + fmtName(q.out) + '  ·  ' + T('clocks matched within {p} ppm', { p: Math.round(Math.abs(q.ppm || 0)) });
     }
 
     function noRoot(err) {
@@ -419,17 +466,47 @@
                 v = Math.max(0, Math.min(cp.volumeCap || 100, v));
                 pend.vol = v; cp.volume = v;
                 $('vol-val').textContent = '◀ ' + v + '% ▶';
-            } else {
+            } else if (name === 'delay') {
                 var ms = (pend.delay !== undefined ? pend.delay : cp.delay) + dir * 20;
                 ms = Math.max(20, Math.min(1000, ms));
                 pend.delay = ms; cp.delay = ms;
                 $('delay-val').textContent = '◀ ' + ms + ' ms ▶';
+            } else if (name === 'eq') {
+                if (!d.present || !cp.copier) { return; }
+                // Custom is in the list only when there are bands to go back to
+                var el = EQS.filter(function (e) { return e !== 'custom' || cp.eq === 'custom'; });
+                var ei = el.indexOf(pend.eq !== undefined ? pend.eq : (cp.eq || 'flat'));
+                pend.eq = el[(ei + dir + el.length) % el.length];
+                $('eq-val').textContent = '◀ ' + eqName(pend.eq) + ' ▶';
+            } else if (name === 'boost') {
+                if (!d.present || !cp.copier) { return; }
+                var b = Math.max(0, Math.min(12, (pend.boost !== undefined ? pend.boost : (cp.boost || 0)) + dir));
+                pend.boost = b; cp.boost = b;
+                $('boost-val').textContent = '◀ +' + b + ' dB ▶';
+            } else if (name === 'balance') {
+                if (!d.present || !cp.copier) { return; }
+                var bl = Math.max(-100, Math.min(100, (pend.balance !== undefined ? pend.balance : (cp.balance || 0)) + dir * 10));
+                pend.balance = bl; cp.balance = bl;
+                $('balance-val').textContent = '◀ ' + balName(bl) + ' ▶';
+            } else if (name === 'step') {
+                var st = Math.max(1, Math.min(6, (pend.step !== undefined ? pend.step : (cp.followStep || 2)) + dir));
+                pend.step = st; cp.followStep = st;
+                $('step-val').textContent = '◀ ' + st + ' dB ▶';
+            } else if (name === 'cap') {
+                var cv = Math.max(5, Math.min(100, (pend.cap !== undefined ? pend.cap : (cp.volumeCap || 100)) + dir * 5));
+                pend.cap = cv; cp.volumeCap = cv;
+                $('cap-val').textContent = '◀ ' + cv + '% ▶';
             }
             clearTimeout(pendTimer);
             pendTimer = setTimeout(function () {
                 var cmds = [];
                 if (pend.vol !== undefined) { cmds.push('volume ' + pend.vol); }
                 if (pend.delay !== undefined) { cmds.push('set delay ' + pend.delay); }
+                if (pend.eq !== undefined) { cmds.push('set eq ' + pend.eq); }
+                if (pend.boost !== undefined) { cmds.push('set boost ' + pend.boost); }
+                if (pend.balance !== undefined) { cmds.push('set balance ' + pend.balance); }
+                if (pend.step !== undefined) { cmds.push('set followstep ' + pend.step); }
+                if (pend.cap !== undefined) { cmds.push('set volcap ' + pend.cap); }
                 pend = {};
                 (function next() {
                     var c = cmds.shift();
@@ -439,7 +516,45 @@
             }, 700);
         };
     }
-    var adjusters = { vol: adjust('vol'), delay: adjust('delay') };
+    var adjusters = { vol: adjust('vol'), delay: adjust('delay'), eq: adjust('eq'), boost: adjust('boost'),
+        balance: adjust('balance'), step: adjust('step'), cap: adjust('cap') };
+
+    // The custom equalizer: five bands, ◀ ▶ each, saved as the device's bands
+    var BANDS = [['LS', 60, 0.7, '60 Hz'], ['PK', 250, 1, '250 Hz'], ['PK', 1000, 1, '1 kHz'], ['PK', 4000, 1, '4 kHz'], ['HS', 12000, 0.7, '12 kHz']];
+    var eqEdit = null;
+    function eqDraw() {
+        var h = '<table class="eqtab">';
+        BANDS.forEach(function (b, i) {
+            var g = eqEdit.gains[i];
+            h += '<tr class="' + (i === eqEdit.row ? 'sel' : '') + '"><td>' + esc(b[3]) + '</td><td class="adj">◀ ' + (g > 0 ? '+' : '') + g + ' dB ▶</td></tr>';
+        });
+        $('overlay-body').innerHTML = h + '</table>';
+    }
+    function eqOpen() {
+        var s = state || {}, cp = s.copy || {}, d = s.device || {};
+        if (!d.present || !cp.copier) { return; }
+        eqEdit = { row: 0, gains: [0, 0, 0, 0, 0] };
+        (cp.bands || '').split(',').forEach(function (x) {
+            var p = x.split(':');
+            BANDS.forEach(function (b, i) { if (+p[1] === b[1]) { eqEdit.gains[i] = Math.round(+p[2]); } });
+        });
+        overlay('eq', T('Your own equalizer'), '', T('▲ ▼ picks a band, ◀ ▶ sets it, OK saves, BACK cancels.'));
+        eqDraw();
+    }
+    function eqKey(k) {
+        if (k === KEY.UP) { eqEdit.row = Math.max(0, eqEdit.row - 1); }
+        else if (k === KEY.DOWN) { eqEdit.row = Math.min(BANDS.length - 1, eqEdit.row + 1); }
+        else if (k === KEY.LEFT || k === KEY.RIGHT) {
+            eqEdit.gains[eqEdit.row] = Math.max(-12, Math.min(12, eqEdit.gains[eqEdit.row] + (k === KEY.LEFT ? -1 : 1)));
+        } else if (k === KEY.ENTER) {
+            var bands = BANDS.map(function (b, i) { return b[0] + ':' + b[1] + ':' + eqEdit.gains[i] + ':' + b[2]; }).join(',');
+            eqEdit = null;
+            closeOverlay();
+            act(T('Saving'), 'set bands ' + bands, function (ok, text) { if (ok) { closeOverlay(); } else { message(T('Something went wrong'), pre(text)); } });
+            return;
+        } else if (isBack(k)) { eqEdit = null; closeOverlay(); return; }
+        eqDraw();
+    }
 
     var actions = {
         main: function () {
@@ -526,6 +641,25 @@
             var next = cp.channels === 'stereo' || !cp.channels ? 'swap' : (cp.channels === 'swap' ? 'mono' : 'stereo');
             act(T('Saving'), 'set channels ' + next, function (ok, text) { if (ok) { closeOverlay(); } else { message(T('Something went wrong'), pre(text)); } });
         },
+        eq: function () { eqOpen(); },
+        boost: function () {},
+        balance: function () {},
+        step: function () {},
+        cap: function () {},
+        night: function () {
+            var cp = (state && state.copy) || {};
+            act(T('Saving'), 'set night ' + (cp.night ? 'off' : 'on'), function (ok, text) { if (ok) { closeOverlay(); } else { message(T('Something went wrong'), pre(text)); } });
+        },
+        quality: function () {
+            var q = ((state && state.copy) || {}).quality;
+            if (!q) { return; }
+            message(T('Sound quality'), '<table>' +
+                row(T('From the TV'), esc(fmtName(q.in))) + row(T('To the USB device'), esc(fmtName(q.out))) +
+                row(T('Clock matching'), esc(T('{p} ppm, by resampling, never dropped samples', { p: q.ppm }))) +
+                row(T('Loudest, in'), esc(q.peakIn + ' dBFS')) + row(T('Loudest, out'), esc(q.peakOut + ' dBFS')) +
+                row(T('Limiter'), esc(q.limiter < -0.05 ? T('{d} dB at most', { d: q.limiter }) : T('not needed'))) +
+                row(T('Dropouts'), esc(String(q.xruns || 0)), q.xruns ? 'warn' : 'ok') + '</table>');
+        },
         findfeed: function () {
             confirm(T('Find the TV\'s sound?'),
                 p(esc(T('Play something on the TV with the sound up first.  USB Audio listens to each of the TV\'s sound feeds for 2 seconds and keeps the one with sound.'))),
@@ -587,6 +721,8 @@
                 p(esc(T('Public domain (the Unlicense).  It checks an update\'s signature before the app installs it.'))) +
                 p('<b>QR Code Generator for JavaScript 1.4.4</b>') +
                 p(esc(T('MIT License.  Copyright (c) 2009 Kazuhiko Arase.  It draws the QR codes in Help and report.'))) +
+                p('<b>tinyalsa</b>') +
+                p(esc(T('BSD 3-Clause License.  Copyright (c) 2011 The Android Open Source Project, (c) 2019 The Linux Foundation.  The copier for Speakers + USB uses it to talk to the sound devices.'))) +
                 p('<span class="dim">' + esc(T('Not affiliated with LG Electronics.  LG and webOS are trademarks of their owners.')) + '</span>'));
         },
         about: function () {
@@ -763,6 +899,8 @@
     function openTab(t) { tab = t; current = 0; fitRows(); focusCurrent(); }
     function stepTab(dir) {
         var i = TABS.indexOf(tab) + dir;
+        // Tune shows only for speakers + USB
+        while (i >= 0 && i < TABS.length && document.querySelector('.tab[data-tab="' + TABS[i] + '"]').style.display === 'none') { i += dir; }
         if (i >= 0 && i < TABS.length) { openTab(TABS[i]); }
     }
 
@@ -825,6 +963,7 @@
         if (overlayMode) {
             e.preventDefault();
             if (overlayMode === 'busy') { return; }
+            if (overlayMode === 'eq' && eqEdit) { eqKey(k); return; }
             if (k === KEY.ENTER && overlayMode === 'confirm' && onConfirm) { var fn = onConfirm; onConfirm = null; fn(); }
             else if (k === KEY.ENTER || isBack(k)) { closeOverlay(); }
             return;

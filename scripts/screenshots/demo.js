@@ -27,9 +27,11 @@ var TVS = {
     copy: tv({ output: 'copy', lgSupported: false, owners: ['org.ohmybahgosh.usbaudio'], added: false, soundOutput: 'tv_speaker', prevOutput: '',
         device: { present: true, card: '2', name: 'Schiit Modi+', channels: '2', rates: '44100, 48000, 96000, 192000', playing: true },
         lastApply: { time: now - 7400, result: 'on (speakers + USB)' }, webos: '6.5.3', firmware: '03.53.45',
-        copy: { supported: true, fails: [], running: true, state: 'playing card=2 feed=0,13 engine=alsaloop format=S16_LE delay=100', feed: '0,13', feedFound: true,
+        copy: { supported: true, fails: [], running: true, state: 'playing card=2 feed=0,12 engine=uacopy format=S16_LE delay=100', feed: '0,12', feedFound: true,
             feeds: ['0,13 MARS CAPTURE_TEST'], engine: 'auto', format: 'S16_LE', delay: 100, volume: 30, volumeControl: true, volumeCap: 100,
-            volumeKind: 'hardware', channels: 'stereo', follow: false, followGain: 200, healed: 0 } }),
+            volumeKind: 'hardware', channels: 'stereo', follow: false, followStep: 2, healed: 0,
+            boost: 0, balance: 0, eq: 'voice', night: false, bands: '', safeVolume: 10, copier: true,
+            quality: { in: 'hw:0,12 S32_LE 48000', out: 'hw:2,0 S16_LE 48000', ppm: -11.8, queueMs: 60.1, peakIn: -6.2, peakOut: -7.0, limiter: 0, clips: 0, xruns: 0 } } }),
     copyoff: tv({ state: 'off', output: 'copy', lgSupported: false, flagLive: false, owners: [], added: false, hook: false, soundOutput: 'tv_speaker',
         lastApply: { time: 0, result: '' }, webos: '6.5.3', firmware: '03.53.45' }),
     unavailable: tv({ state: 'unavailable', supported: false, fails: ['audiod'], flagLive: false, owners: [], hook: false, lastApply: { time: 0, result: '' }, webos: '6.4.0', lgSupported: false, copy: { supported: false, fails: ['feed'], feeds: [], feed: '', delay: 100, volumeCap: 100 } })
@@ -55,6 +57,13 @@ window.UA_DEMO = function (args, cb) {
             if (kv[1] === 'delay') { s.copy.delay = +kv[2]; }
             if (kv[1] === 'channels') { s.copy.channels = kv[2]; }
             if (kv[1] === 'follow') { s.copy.follow = kv[2] === 'on'; }
+            if (kv[1] === 'eq') { s.copy.eq = kv[2]; }
+            if (kv[1] === 'boost') { s.copy.boost = +kv[2]; }
+            if (kv[1] === 'balance') { s.copy.balance = +kv[2]; }
+            if (kv[1] === 'night') { s.copy.night = kv[2] === 'on'; }
+            if (kv[1] === 'followstep') { s.copy.followStep = +kv[2]; }
+            if (kv[1] === 'volcap') { s.copy.volumeCap = +kv[2]; }
+            if (kv[1] === 'bands') { s.copy.bands = kv[2]; s.copy.eq = 'custom'; }
             cb(true, 'Saved: ' + kv[1] + ' ' + kv[2] + '.\n', '');
         }
         else if (a === 'find-feed') { s.copy.feedFound = true; cb(true, 'The TV\'s sound is on feed hw:0,13.  Speakers + USB copies that one.\n', ''); }

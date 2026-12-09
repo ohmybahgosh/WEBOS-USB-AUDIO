@@ -3,6 +3,7 @@
 #   -l                  the capture devices in $UA_ROOT/.arecord-l
 #   -D plughw:C,D ... -d N   N seconds: sound when "C,D" is a line of
 #                       $UA_ROOT/.feeds-live, silence otherwise
+#                       (.feeds-slow: it takes a second longer)
 #   no -d               runs until stopped (the copy), writing silence
 printf 'arecord %s\n' "$*" >> "$UA_ROOT/.audio.log"
 case " $* " in *" -l "*) cat "$UA_ROOT/.arecord-l" 2>/dev/null; exit 0 ;; esac
@@ -14,6 +15,8 @@ done
 feed=${dev#plughw:}
 feed=${feed#hw:}
 if [ -n "$dur" ]; then
+    # .feeds-slow: feeds that only trickle, so the recording takes longer
+    grep -qx "$feed" "$UA_ROOT/.feeds-slow" 2>/dev/null && sleep 1
     if grep -qx "$feed" "$UA_ROOT/.feeds-live" 2>/dev/null; then
         head -c 20000 /dev/urandom | tr '\000' 'x'
     else
