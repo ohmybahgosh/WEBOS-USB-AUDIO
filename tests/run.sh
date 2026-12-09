@@ -27,6 +27,9 @@ setup() {
     export UA_LUNA="$HERE/fakebin/luna-send" UA_MODPROBE="$HERE/fakebin/modprobe" UA_PAPLAY="$HERE/fakebin/paplay"
     export UA_UNAME="$HERE/fakebin/uname" UA_NYX="$HERE/fakebin/nyx-cmd" UA_NODE="$NODE0"
     export UA_MOUNT="$HERE/fakebin/mount" UA_UMOUNT="$HERE/fakebin/umount" UA_SP_WAIT=0
+    export UA_ARECORD="$HERE/fakebin/arecord" UA_APLAY="$HERE/fakebin/aplay" UA_ALSALOOP="$HERE/fakebin/alsaloop" UA_AMIXER="$HERE/fakebin/amixer"
+    export UA_NOCOPY=1 UA_COPY_RETRY=0
+    unset UA_COPY_ONCE FAKE_ALSALOOP_FAIL FAKE_ARECORD_FAIL FAKE_COPY_SECS
     unset FAKE_MOUNT_FAIL FAKE_SP_NONE FAKE_RESCAN_IGNORED
     unset FAKE_SUB_HOLD UA_WATCH_TRIES UA_WATCH_RETRY
     unset FAKE_CONFIGD_DOWN FAKE_SET_FAIL FAKE_SOUND_FAIL FAKE_MOD_FAIL FAKE_INSTALL_FAIL FAKE_SIG FAKE_IPK_URL FAKE_IPK_V FAKE_CL_SIG
@@ -903,6 +906,246 @@ test_p26_check() {
     check "nothing mounted" no_mounts
 }
 
+# ---------------------------------------------------------------- speakers + USB
+# The TV's own capture devices, as arecord -l lists them on a C2
+feeds_c2() {
+    cat > "$UA_ROOT/.arecord-l" <<'EOF'
+**** List of CAPTURE Hardware Devices ****
+card 0: o22 [o22], device 9: o22 Capture 9 [o22 Capture 9]
+card 0: o22 [o22], device 10: o22 Capture 10 [o22 Capture 10]
+card 0: o22 [o22], device 13: o22 Capture 13 [o22 Capture 13]
+card 0: o22 [o22], device 14: Mic Capture [Mic Capture]
+EOF
+}
+# A webOS 6 TV: audiod without LG's USB output, no node, and feeds
+old_tv() {
+    printf 'ELF\001 nothing usb here\000\n' > "$UA_ROOT/usr/sbin/audiod"
+    printf '{"soundOutputList":[{"name":"tv_speaker"}]}\n' > "$UA_ROOT/etc/palm/audiod/audiod_sound_output_config.json"
+    printf '{"webos_release":"6.5.3","webos_manufacturing_version":"03.53.45"}\n' > "$UA_ROOT/var/run/nyx/os_info.json"
+    export UA_NODE="$T/no-node"
+    feeds_c2
+}
+# A USB card that can play: card 2, device 0, with or without a volume control
+usb_dac() {
+    plug
+    echo "1b3f:2008" > "$UA_ROOT/proc/asound/card2/usbid"
+    mkdir -p "$UA_ROOT/dev/snd"
+    : > "$UA_ROOT/dev/snd/pcmC2D0p"
+    if [ "${1:-mixer}" = mixer ]; then echo PCM > "$UA_ROOT/.mixer-ctl"; else rm -f "$UA_ROOT/.mixer-ctl"; fi
+}
+audio_log() { cat "$UA_ROOT/.audio.log" 2>/dev/null; }
+copy_run_once() { UA_COPY_ONCE=1 UA_NOCOPY='' $SH "$ROOT/usb-audio.sh" copy-run > /dev/null 2>&1; }
+
+test_copy_old_tv_on() {
+    old_tv
+    run check
+    check "check ok" is "$RC" 0
+    check "says speakers + USB" has "speakers + USB is"
+    run on
+    check "exit 0" is "$RC" 0
+    check "says speakers + USB" has "speakers + USB"
+    check "copying marker" test -f "$(DATA)/copying"
+    check "hook" test -x "$(HOOK)"
+    check "owner" is "$(cat "$(DATA)/owners")" ssh
+    check "LG's list untouched" live_is_stock
+    check "configd not written" not_called setConfigs
+    json
+    check "state on" is "$(field state)" '"on"'
+    check "output copy" is "$(field output)" '"copy"'
+    check "lg unsupported" is "$(field lgSupported)" false
+    check "supported" is "$(field supported)" true
+    check "copy supported" is "$(field copy.supported)" true
+    check "feed is 0,13 first" is "$(field copy.feed)" '"0,13"'
+    check "mic left out" lacks "Mic Capture"
+}
+test_copy_old_tv_no_feed() {
+    old_tv
+    : > "$UA_ROOT/.arecord-l"
+    run on
+    check "fails" test "$RC" != 0
+    check "says why" has "no sound feed"
+    check "no hook" test ! -e "$(HOOK)"
+    json
+    check "unavailable" is "$(field state)" '"unavailable"'
+    check "copy fails" is "$(field copy.fails)" '["feed"]'
+}
+test_copy_chosen_on_lg_tv() {
+    feeds_c2
+    run output copy
+    check "saved" has "speakers + USB"
+    run on
+    check "exit 0" is "$RC" 0
+    check "copying" test -f "$(DATA)/copying"
+    check "LG's flag not added" live_is_stock
+    check "no added marker" test ! -e "$(DATA)/added"
+    json
+    check "output copy" is "$(field output)" '"copy"'
+    check "lg supported" is "$(field lgSupported)" true
+}
+test_copy_switch_from_lg() {
+    feeds_c2
+    run on
+    check "LG on" live_is_ours
+    run output copy
+    check "exit 0" is "$RC" 0
+    check "LG's flag taken out" live_is_stock
+    check "override clean" db_clean
+    check "copying" test -f "$(DATA)/copying"
+    check "added gone" test ! -e "$(DATA)/added"
+    check "hook stays" test -x "$(HOOK)"
+}
+test_copy_switch_to_lg() {
+    feeds_c2
+    run output copy
+    run on
+    run output lg
+    check "exit 0" is "$RC" 0
+    check "LG on" live_is_ours
+    check "copying gone" test ! -e "$(DATA)/copying"
+    json
+    check "output lg" is "$(field output)" '"lg"'
+}
+test_copy_off() {
+    old_tv
+    run on
+    : > "$UA_ROOT/.luna.log"
+    run off
+    check "exit 0" is "$RC" 0
+    check "says off" has "USB sound is off"
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state gone" test ! -e "$(DATA)"
+    check "configd not asked" not_called service.config
+}
+test_copy_restart_apply() {
+    old_tv
+    run on
+    rm -rf "$UA_ROOT/tmp/usb-audio"
+    : > "$UA_ROOT/.luna.log"
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "last apply" grep -q " on (speakers + USB)" "$(DATA)/last-apply"
+    check "configd not asked" not_called service.config
+}
+test_copy_uninstall() {
+    old_tv
+    app_install
+    run_app on
+    check "on" test -f "$(DATA)/copying"
+    rm -rf "$UA_ROOT$APPD/org.ohmybahgosh.usbaudio"
+    run_data apply
+    check "exit 0" is "$RC" 0
+    check "hook gone" test ! -e "$(HOOK)"
+    check "state gone" test ! -e "$(DATA)"
+}
+test_copy_engine_alsaloop() {
+    old_tv
+    run on
+    usb_dac
+    FAKE_COPY_SECS=6 copy_run_once
+    check "alsaloop ran" eval "audio_log | grep -q '^alsaloop -C plughw:0,13 -P plughw:2,0 -f S16_LE -r 48000 -c 2 -t 100000 -S 5'"
+    check "volume 30%" eval "audio_log | grep -q \"sset PCM 30%\""
+    check "no pipe" eval "! audio_log | grep -q '^aplay'"
+    check "state playing" grep -q "playing card=2 feed=0,13 engine=alsaloop" "$UA_ROOT/tmp/usb-audio/copy.state"
+}
+test_copy_engine_falls_back() {
+    old_tv
+    run on
+    usb_dac
+    FAKE_ALSALOOP_FAIL=1 copy_run_once
+    check "marked for the pipe" test -f "$UA_ROOT/tmp/usb-audio/copy.pipe"
+    check "logged" grep -q copy-engine "$(DATA)/log"
+    : > "$UA_ROOT/.audio.log"
+    FAKE_COPY_SECS=1 copy_run_once
+    check "aplay ran" eval "audio_log | grep -q '^aplay -q -D plughw:2,0 -t raw -f S16_LE'"
+    check "arecord ran" eval "audio_log | grep -q '^arecord -q -D plughw:0,13 -t raw'"
+    check "no alsaloop" eval "! audio_log | grep -q '^alsaloop'"
+}
+test_copy_waits_without_device() {
+    old_tv
+    run on
+    copy_run_once
+    check "waiting" grep -q " waiting" "$UA_ROOT/tmp/usb-audio/copy.state"
+    check "nothing played" eval "! audio_log | grep -q -E '^(alsaloop|aplay)'"
+}
+test_copy_find_feed() {
+    old_tv
+    run on
+    echo 0,10 > "$UA_ROOT/.feeds-live"
+    run find-feed
+    check "exit 0" is "$RC" 0
+    check "says feed" has "hw:0,10"
+    check "saved" grep -qx "feed=0,10" "$(DATA)/copy.conf"
+    json
+    check "feed used" is "$(field copy.feed)" '"0,10"'
+    check "feed found" is "$(field copy.feedFound)" true
+}
+test_copy_find_feed_silent() {
+    old_tv
+    run find-feed
+    check "fails" test "$RC" != 0
+    check "says play something" has "Play something"
+    check "nothing saved" eval "! grep -q '^feed=' '$(DATA)/copy.conf' 2>/dev/null"
+}
+test_copy_volume() {
+    old_tv
+    run on
+    usb_dac
+    run volume 55
+    check "exit 0" is "$RC" 0
+    check "says 55" has "55%"
+    check "saved per device" grep -qx "vol_1b3f_2008=55" "$(DATA)/copy.conf"
+    check "amixer set" eval "audio_log | grep -q 'sset PCM 55%'"
+    run set volcap 40
+    run volume 90
+    check "capped" has "40%"
+    json
+    check "json volume" is "$(field copy.volume)" 40
+}
+test_copy_volume_no_control() {
+    old_tv
+    run on
+    usb_dac nomixer
+    run volume 50
+    check "fails" test "$RC" != 0
+    check "says use its buttons" has "buttons or knob"
+    json
+    check "json volume null" is "$(field copy.volume)" null
+}
+test_copy_settings() {
+    old_tv
+    run set delay 5
+    check "delay too low refused" test "$RC" != 0
+    run set delay 250
+    check "delay ok" is "$RC" 0
+    run set format S24_LE
+    check "format refused" test "$RC" != 0
+    run set format S32_LE
+    check "format ok" is "$RC" 0
+    run set feed 'x;rm'
+    check "feed refused" test "$RC" != 0
+    run set nosuch 1
+    check "unknown refused" test "$RC" != 0
+    json
+    check "delay" is "$(field copy.delay)" 250
+    check "format" is "$(field copy.format)" '"S32_LE"'
+    run on
+    usb_dac
+    FAKE_COPY_SECS=4 copy_run_once
+    check "used" eval "audio_log | grep -q -- '-f S32_LE -r 48000 -c 2 -t 250000'"
+}
+test_copy_conf_not_run() {
+    old_tv
+    mkdir -p "$(DATA)"
+    # shellcheck disable=SC2016 # the literal text
+    printf 'delay=$(touch %s/pwned)\nformat=`touch %s/pwned`\n' "$T" "$T" > "$(DATA)/copy.conf"
+    json
+    check "not run" test ! -e "$T/pwned"
+    check "delay default" is "$(field copy.delay)" 100
+}
+test_copy_never_killall() {
+    check "no killall" eval "! grep -n 'killall' '$ROOT/usb-audio.sh'"
+}
+
 for c in fresh check_audiod check_output check_kernel check_configd check_node check_stock \
     on on_twice on_keeps_other_entries flex adopt other_override module module_fails set_fails \
     off off_default_speaker off_sound_fails off_lg_entry off_tivibro owner_bad \
@@ -911,7 +1154,9 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
     update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes \
     unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped \
-    p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check; do
+    p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check \
+    copy_old_tv_on copy_old_tv_no_feed copy_chosen_on_lg_tv copy_switch_from_lg copy_switch_to_lg copy_off copy_restart_apply copy_uninstall \
+    copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_silent copy_volume copy_volume_no_control copy_settings copy_conf_not_run copy_never_killall; do
     t "$c" "test_$c"
 done
 

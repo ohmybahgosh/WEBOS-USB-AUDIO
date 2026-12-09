@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stands in for aplay in the tests: reads its input until it ends
+printf 'aplay %s\n' "$*" >> "$UA_ROOT/.audio.log"
+cat > /dev/null

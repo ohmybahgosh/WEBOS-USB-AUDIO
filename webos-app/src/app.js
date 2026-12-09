@@ -168,13 +168,22 @@
         var d = s.device || {};
         var on = s.state === 'on' || s.state === 'lg';
         var dot = 'dot-wait', head = '', headCls = '', sub = '';
-        if (s.state === 'unavailable') {
+        var copy = s.output === 'copy', cp = s.copy || {};
+        if (s.state === 'on' && copy) {
+            dot = 'dot-ok'; headCls = 'lit';
+            head = T('Speakers + USB');
+            sub = d.present ? T('The TV\'s speakers keep playing, and {name} gets a copy of the sound.', { name: d.name }) :
+                T('Plug in a USB headset, speaker or DAC.  It gets a copy of the TV\'s sound, and the speakers keep playing.');
+            if (/^error/.test(cp.state || '')) { dot = 'dot-warn'; headCls = 'part'; }
+        } else if (s.state === 'unavailable') {
             dot = 'dot-bad'; headCls = 'open';
             head = T('Not available on this TV');
             sub = why((s.fails || [])[0]);
         } else if (!on) {
             dot = 'dot-wait'; head = T('USB sound is off');
-            sub = T('This TV has LG\'s USB sound output, switched off.  Turn it on to use USB headsets, speakers and DACs.');
+            sub = s.lgSupported === false ? T('LG\'s USB output isn\'t on this TV, but USB Audio can send a copy of the TV\'s sound to a USB device, with the speakers still playing.') :
+                (copy ? T('Speakers + USB is chosen: the TV keeps its sound, and a USB device gets a copy.') :
+                    T('This TV has LG\'s USB sound output, switched off.  Turn it on to use USB headsets, speakers and DACs.'));
         } else if (s.usbOutput && d.present) {
             dot = 'dot-ok'; headCls = 'lit';
             head = T('Sound goes to USB');
@@ -195,8 +204,15 @@
         $('subline').textContent = sub;
 
         var f = '';
+        if (s.state !== 'unavailable' && s.output) { f += row(T('Output'), esc(copy ? T('Speakers + USB') : T('LG\'s USB output'))); }
         f += row(T('Sound Out'), esc(outName(s.soundOutput)), s.usbOutput ? 'ok' : '');
-        if (d.present) {
+        if (copy && on) {
+            f += row(T('Copy'), esc(copyState(cp)), /^playing/.test(cp.state || '') ? 'ok' : (/^error/.test(cp.state || '') ? 'warn' : 'dim'));
+            if (d.present) { f += row(T('USB volume'), esc(cp.volume === null || cp.volume === undefined ? T('the device\'s own buttons') : cp.volume + '%')); }
+        }
+        if (d.present && copy) {
+            f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
+        } else if (d.present) {
             f += row(T('USB device'), '<span class="dev">' + esc(d.name) + '<small>' + esc(fmt(d)) + (d.card ? '  ·  ' + esc(T('card {n}', { n: d.card })) : '') + '</small></span>');
             // The TV keeps the stream open while it's the Sound Out, even with nothing playing
             f += row(T('Sound to it'), d.playing ? esc(T('Yes')) : esc(T('No, not the Sound Out')), d.playing ? 'ok' : 'dim');
@@ -218,10 +234,16 @@
         var tips = [];
         if (s.override === 'other') { tips.push(['', T('Another tool saved its own list of LG features in configd.  USB Audio leaves it alone.')]); }
         if (s.lastApply && s.lastApply.time && !/^on/.test(s.lastApply.result) && on) { tips.push(['', T('The last start didn\'t finish turning it on.  It tries again at the next start.')]); }
-        if (on && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
-        if (on && d.present && !s.usbOutput) { tips.push(['tip', T('Greyed out in LG\'s menu?  It was plugged in before USB sound was on: unplug it and plug it in again, or use it now from here.')]); }
-        if (on && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself, soundbar included.')]); }
-        if (s.state === 'off') { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
+        if (copy && on) {
+            if (/^error/.test(cp.state || '')) { tips.push(['', T('The copy stopped: {x}.  It tries again by itself.', { x: (cp.state || '').replace(/^error: */, '') })]); }
+            if (d.present && !cp.volumeControl) { tips.push(['', T('This USB device has no volume control USB Audio can set.  Use its own buttons or knob, and start low.')]); }
+            else { tips.push(['tip', T('The USB volume is separate from the TV\'s: set it here with ◀ ▶.')]); }
+            if (!cp.feedFound) { tips.push(['tip', T('Silence?  Play something, then use Find the TV\'s sound.')]); }
+        }
+        if (on && !copy && s.usbOutput) { tips.push(['tip', T('Sound Mode and the equalizer show "Not Supported" on this output.  That\'s LG\'s, the same as on the OLED Flex.')]); }
+        if (on && !copy && d.present && !s.usbOutput) { tips.push(['tip', T('Greyed out in LG\'s menu?  It was plugged in before USB sound was on: unplug it and plug it in again, or use it now from here.')]); }
+        if (on && !copy && !d.present) { tips.push(['tip', T('Unplugging goes back to the speakers you had before, by itself, soundbar included.')]); }
+        if (s.state === 'off' && !copy) { tips.push(['tip', T('Nothing is installed or replaced: it switches on a feature LG already built into this TV.')]); }
         if (s.state === 'off' && s.kernel === 'module') { tips.push(['tip', T('On this TV the USB audio driver is LG\'s own module.  Turning USB sound on loads it.')]); }
         // LG's release numbers: 10.x is webOS 25, 11.x is webOS 26
         var rel = parseInt(s.webos, 10);
@@ -244,6 +266,30 @@
         else { hint = T('LG\'s own USB headset and speaker output'); }
         $('main-hint').textContent = hint;
         $('tog-main').parentNode.className = 'btn' + (s.state === 'unavailable' || s.state === 'lg' ? ' disabled' : '');
+
+        var copy = s.output === 'copy', cp = s.copy || {};
+        var both = !!(s.lgSupported && cp.supported);
+        if (on && copy) { $('main-hint').textContent = T('speakers + USB, and again at every start'); }
+        else if (!on && copy && s.state !== 'unavailable') { $('main-hint').textContent = T('a copy of the TV\'s sound for a USB device'); }
+        $('output-row').style.display = s.state === 'unavailable' || s.state === 'lg' ? 'none' : '';
+        $('output-row').className = 'btn' + (both ? '' : ' disabled');
+        $('output-hint').textContent = copy ? (both ? T('Speakers + USB.  OK switches to LG\'s USB output') : T('Speakers + USB, the way that works on this TV')) :
+            (both ? T('LG\'s USB output.  OK switches to speakers + USB') : T('LG\'s USB output'));
+        $('use-row').style.display = copy ? 'none' : '';
+        document.querySelector('[data-action="where"]').style.display = copy ? 'none' : '';
+        var showCopy = copy && on;
+        $('vol-row').style.display = showCopy ? '' : 'none';
+        $('delay-row').style.display = showCopy ? '' : 'none';
+        $('feed-row').style.display = copy && s.state !== 'unavailable' ? '' : 'none';
+        var volOk = d.present && cp.volumeControl;
+        $('vol-row').className = 'btn' + (volOk ? '' : ' disabled');
+        $('vol-val').textContent = volOk ? '◀ ' + cp.volume + '% ▶' : '';
+        $('vol-hint').textContent = !d.present ? T('plug in a USB headset, speaker or DAC') :
+            (!cp.volumeControl ? T('this device has none USB Audio can set: use its own') : T('◀ ▶ to change, up to {cap}%', { cap: cp.volumeCap || 100 }));
+        $('delay-val').textContent = cp.delay ? '◀ ' + cp.delay + ' ms ▶' : '';
+        $('delay-hint').textContent = T('◀ ▶ to line up the USB device with the picture');
+        $('feed-hint').textContent = cp.feedFound ? T('using hw:{f}, found with sound playing', { f: cp.feed }) :
+            T('using hw:{f}, a guess.  Play something, then press OK', { f: cp.feed || '?' });
 
         var useOk = on && d.present && !s.usbOutput;
         $('use-row').className = 'btn' + (useOk ? '' : ' disabled');
@@ -337,6 +383,48 @@
         });
     }
 
+    // The copier's state, from "playing card=2 feed=0,13 ...", "waiting" or "error: ..."
+    function copyState(cp) {
+        var st = cp.state || '';
+        if (/^playing/.test(st)) { return T('playing, from feed hw:{f}', { f: cp.feed }); }
+        if (/^waiting/.test(st)) { return T('waiting for a USB device'); }
+        if (/^error/.test(st)) { return T('stopped: {x}', { x: st.replace(/^error: */, '') }); }
+        return T('starting');
+    }
+
+    // LEFT and RIGHT on the volume and delay rows; the script gets the last value
+    var pend = {}, pendTimer = null;
+    function adjust(name) {
+        return function (dir) {
+            var s = state || {}, cp = s.copy || {}, d = s.device || {};
+            if (name === 'vol') {
+                if (!d.present || !cp.volumeControl) { return; }
+                var v = (pend.vol !== undefined ? pend.vol : cp.volume) + dir * 5;
+                v = Math.max(0, Math.min(cp.volumeCap || 100, v));
+                pend.vol = v; cp.volume = v;
+                $('vol-val').textContent = '◀ ' + v + '% ▶';
+            } else {
+                var ms = (pend.delay !== undefined ? pend.delay : cp.delay) + dir * 20;
+                ms = Math.max(20, Math.min(1000, ms));
+                pend.delay = ms; cp.delay = ms;
+                $('delay-val').textContent = '◀ ' + ms + ' ms ▶';
+            }
+            clearTimeout(pendTimer);
+            pendTimer = setTimeout(function () {
+                var cmds = [];
+                if (pend.vol !== undefined) { cmds.push('volume ' + pend.vol); }
+                if (pend.delay !== undefined) { cmds.push('set delay ' + pend.delay); }
+                pend = {};
+                (function next() {
+                    var c = cmds.shift();
+                    if (!c) { refresh(); return; }
+                    runScript(c, function () { next(); });
+                }());
+            }, 700);
+        };
+    }
+    var adjusters = { vol: adjust('vol'), delay: adjust('delay') };
+
     var actions = {
         main: function () {
             var s = state;
@@ -353,8 +441,16 @@
                 confirm(T('Turn USB sound off?'),
                     (s.usbOutput ? p(esc(T('The sound goes back to {out} first, so nothing goes quiet.', { out: outName(s.prevOutput || 'tv_speaker') }))) : '') +
                     (others.length ? p(esc(T('{who} also uses it, so it stays on until {who} turns it off too.', { who: others.map(ownerName).join(', ') }))) :
-                        p(esc(T('USB Device leaves LG\'s Sound Out menu, and the TV is back to how LG ships it.')))),
+                        p(esc(s.output === 'copy' ? T('The copy stops, and the TV is back to how LG ships it.') : T('USB Device leaves LG\'s Sound Out menu, and the TV is back to how LG ships it.')))),
                     function () { act(T('Turning USB sound off'), 'off'); });
+                return;
+            }
+            if (s.output === 'copy') {
+                confirm(T('Turn on speakers + USB?'),
+                    p(esc(T('The TV keeps playing through its own speakers, and a USB headset, speaker or DAC gets a copy of the sound.  Nothing is installed or replaced.'))) +
+                    p(esc(T('The USB volume starts at 30% and is set on this screen, not with the remote.'))) +
+                    p(esc(T('Undo: turn it off here, or remove the app.'))),
+                    function () { act(T('Turning USB sound on'), 'on'); });
                 return;
             }
             confirm(T('Turn USB sound on?'),
@@ -382,6 +478,33 @@
                 p(esc(T('Sound from every app and input.  The TV decodes Dolby Digital, AAC and the rest, then sends plain PCM over USB, so a stereo device gets the TV\'s mix in stereo.'))) +
                 p(esc(T('Lip sync is LG\'s own, as on its other outputs.  A headset\'s volume and mute buttons change the TV\'s volume.'))) +
                 p(esc(T('Not on this output: Sound Mode and the equalizer (LG shows "Not Supported"), and Dolby passthrough.'))));
+        },
+        output: function () {
+            var s = state || {}, cp = s.copy || {};
+            if (!(s.lgSupported && cp.supported)) {
+                message(T('Output'), p(esc(s.output === 'copy' ? T('This TV doesn\'t have LG\'s USB output, so speakers + USB is the way USB Audio works here.') :
+                    T('Speakers + USB isn\'t available on this TV: it shows no sound feed to copy.'))));
+                return;
+            }
+            var to = s.output === 'copy' ? 'lg' : 'copy';
+            confirm(to === 'copy' ? T('Switch to speakers + USB?') : T('Switch to LG\'s USB output?'),
+                to === 'copy' ?
+                    p(esc(T('The TV keeps playing through its own Sound Out, and the USB device gets a copy of the sound.  Its volume is set here, not with the remote, and it can be a little behind the picture: Audio delay lines it up.'))) +
+                    p(esc(T('LG\'s own USB output is switched off for this.'))) :
+                    p(esc(T('The USB device becomes the TV\'s Sound Out when it\'s plugged in: the remote\'s volume and LG\'s lip sync work, and the speakers go quiet.'))),
+                function () { act(T('Switching'), 'output ' + to); });
+        },
+        vol: function () {
+            var cp = (state && state.copy) || {};
+            message(T('USB volume'), p(esc(T('Press ◀ or ▶ on this row to change it.  It\'s kept for each USB device, up to {cap}%.', { cap: cp.volumeCap || 100 }))));
+        },
+        delay: function () {
+            message(T('Audio delay'), p(esc(T('Press ◀ or ▶ on this row to change it, 20 ms at a time.  Lower is closer to the picture; if the sound crackles, raise it.'))));
+        },
+        findfeed: function () {
+            confirm(T('Find the TV\'s sound?'),
+                p(esc(T('Play something on the TV with the sound up first.  USB Audio listens to each of the TV\'s sound feeds for 2 seconds and keeps the one with sound.'))),
+                function () { act(T('Finding the TV\'s sound'), 'find-feed'); });
         },
         test: function () { tone(''); },
         left: function () { tone('left'); },
@@ -687,6 +810,12 @@
             else if (k === KEY.RIGHT) { stepTab(1); }
             else if (k === KEY.DOWN || k === KEY.ENTER) { onTabs = false; current = 0; focusCurrent(); }
             else if (isBack(k)) { exitApp(); }
+            e.preventDefault();
+            return;
+        }
+        var adj = list[current] && list[current].getAttribute('data-adjust');
+        if (adj && (k === KEY.LEFT || k === KEY.RIGHT) && !/disabled/.test(list[current].className)) {
+            adjusters[adj](k === KEY.LEFT ? -1 : 1);
             e.preventDefault();
             return;
         }

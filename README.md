@@ -26,7 +26,7 @@ LG built a complete USB sound output into webOS: plug in a USB headset, USB spea
 > **Credit where it's due: exkc got there first.**  [exkc](https://git.exkc.moe/qvh)'s [hackprofiles](https://git.exkc.moe/qvh/moe.exkc.hackprofiles) (first commit Nov 19, 2026) found and published LG's USB audio lock before USB Audio existed.  We didn't know about it while building USB Audio and found the lock on our own, through configd's `usbSoundOutput`, the flag LG's sound daemon reads on webOS 22 to 25.  exkc's route goes through LG's newer `com.webos.service.systemprofile` service: it sits in front of it and reports `audioRenderer.enableUsbSoundOutput` as on, for LG services patched to ask it.  exkc also pointed out that webOS 26 reads the switch from systemprofile, which our first firmware survey missed, and that led to USB Audio's webOS 26 support in 1.0.4 (its own method, no code from hackprofiles).  exkc also made [QwQHome](https://git.exkc.moe/qvh/moe.exkc.hoooooooooom), the launcher OpenLauncher is built on.  Thank you, exkc!
 
 > [!TIP]
-> **Not a copy of the sound.**  A couple of good webOS projects get audio out by copying it as it plays: [webos-usb-dac-audio](https://github.com/AQ999222/webos-usb-dac-audio) pipes the TV's sound to a USB DAC on Realtek-based TVs, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) streams it over Wi-Fi.  If you want the TV speakers and a DAC playing together, they're the way to go.  USB Audio works differently.  It doesn't capture or copy anything: it turns on the output LG already built, so the TV sends its sound to USB itself, with LG's menu, the remote's volume and lip sync.  That's also why it runs on the C2, where there's no copy of movie or HDMI sound to take.
+> **Not a copy of the sound, by default.**  A couple of good webOS projects get audio out by copying it as it plays: [webos-usb-dac-audio](https://github.com/Quadry92/webos-usb-dac-audio) pipes the TV's sound to a USB DAC, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) streams it over Wi-Fi.  USB Audio's default works differently: it turns on the output LG already built, so the TV sends its sound to USB itself, with LG's menu, the remote's volume and lip sync.  Where LG's output isn't there (webOS 4 to 6), or when you want the TV speakers playing too, USB Audio can copy the sound instead: that's [Speakers + USB](#speakers--usb), new in 1.1.0.
 
 > [!NOTE]
 > **Why not just one `setConfigs` call?**  The quickest way to turn this on is one call that adds `usbSoundOutput` to `profile.list` with `com.webos.service.config/setConfigs`.  It works, and configd keeps it across restarts.  That's the problem:
@@ -77,6 +77,7 @@ Commits list me as the author and Claude as the committer, which is why they sho
 ## Standout features
 
 - **LG's own output, not a workaround.**  No capture-and-replay, no driver, no extra player.  The TV treats a USB device like its optical or HDMI(ARC) output, in its own menu.  [Where it shows up](#where-it-shows-up)
+- **Speakers + USB, for every webOS.**  New in 1.1.0: on TVs without LG's output (webOS 4 to 6), or to keep the TV speakers playing, USB Audio sends a copy of the TV's sound to the USB device, with its own volume and delay in the app.  [Speakers + USB](#speakers--usb)
 - **One switch, and it's done.**  **USB sound** turns it on now and at every start.  Plug a device in and LG switches to it.  [The TV app](#the-tv-app)
 - **Your soundbar comes back.**  After an unplug, LG sometimes picks plain TV Speaker.  USB Audio notices within the second and puts back the output you had, HDMI(ARC) soundbar included.
 - **Nothing stays behind.**  It adds one name to LG's list of features through LG's own settings service at every start, and cleans the saved copy LG would keep forever.  A start without USB Audio, or after uninstalling, is a stock TV.  [Is it safe?](#is-it-safe)
@@ -89,6 +90,7 @@ Commits list me as the author and Claude as the committer, which is why they sho
 - [Install](#install)
 - [Where it shows up](#where-it-shows-up)
 - [What works](#what-works)
+- [Speakers + USB](#speakers--usb)
 - [The TV app](#the-tv-app): [updates](#updates)
 - [Which TVs](#which-tvs)
 - [With TiviBro](#with-tivibro)
@@ -149,6 +151,28 @@ From then on it's LG's feature, working the way LG made it:
 
 Not tried yet: whether a multichannel USB sound card gets the TV's surround mix, and whether a 96 or 192 kHz DAC gets more than 48 kHz.  If you have one, a [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) would answer it.
 
+## Speakers + USB
+
+**New in 1.1.0, and not tried on a TV yet.**  It's tested against a fake TV and built from what LG's firmware ships, but the first real runs are still to come.  A [TV report](https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/issues/new?template=tv-report.yml) helps a lot here.
+
+LG's USB output (the default) makes the USB device the TV's Sound Out, so the speakers go quiet.  **Speakers + USB** is the other way: the TV keeps playing through its own Sound Out, and a copy of the TV's sound goes to the USB device.  It's what USB Audio uses on TVs that don't have LG's output (webOS 4 to 6, 2018 to 2021), and you can pick it on any TV under **Output**.
+
+| | LG's USB output | Speakers + USB |
+|---|---|---|
+| **TV speakers** | Quiet while the USB device plays | Keep playing |
+| **Volume** | The remote | **USB volume** in the app (◀ ▶), kept for each device, starting at 30% |
+| **Lip sync** | LG's own | **Audio delay** in the app (◀ ▶), 20 to 1000 ms |
+| **Works on** | webOS 22 and newer | webOS 4 and newer, where the TV shows a sound feed |
+| **LG's menu** | USB Device under Sound Out | Not in LG's menu: Sound Out stays what you picked |
+
+How it works: it reads the TV's sound mix from one of the TV's own capture devices (the "feed"; LG's own code reads `hw:0,10` and `hw:0,13`) and plays it on the USB device with `alsaloop`, which every LG firmware we've read ships (webOS 3.9 to 26) and which keeps the two clocks in step.  If `alsaloop` won't run, it uses `arecord` piped into `aplay`.  With something playing, **Find the TV's sound** listens to each feed for 2 seconds and keeps the one with sound.  It waits for a USB device and starts by itself when one is plugged in.  It only ever stops the processes it started.
+
+The feed doesn't follow the TV's volume, so the USB volume is separate, and USB Audio starts it low.  On a device without a volume control USB Audio can set, use the device's own buttons or knob, and start low.
+
+Turning it off and uninstalling work the same as with LG's output: the copy stops, and a start without USB Audio is a stock TV.  On a TV in Speakers + USB, LG's settings are never touched.
+
+The copy idea isn't new: [webos-usb-dac-audio](https://github.com/Quadry92/webos-usb-dac-audio) does it with a pasted script, and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote) documented the `hw:0,13` feed.
+
 ## The TV app
 
 Three tabs, sized for a big screen and the remote:
@@ -177,7 +201,7 @@ Only a release signed with the project's release key (or its backup key) is acce
 
 ## Which TVs
 
-USB Audio checks before it changes anything, and only turns on where all four parts are there: LG's sound daemon knows the USB output, its config has the `usb_speaker` output, the kernel has a USB audio driver (built in, or LG's own module, which it loads), and LG's settings service answers.  Where one is missing, the app says **Not available on this TV** and why, and changes nothing.
+USB Audio checks before it changes anything.  LG's USB output only turns on where all four parts are there: LG's sound daemon knows the USB output, its config has the `usb_speaker` output, the kernel has a USB audio driver (built in, or LG's own module, which it loads), and LG's settings service answers.  Speakers + USB needs `aplay` and `arecord`, a USB audio driver, and a sound feed of the TV's own.  Where neither way works, the app says **Not available on this TV** and why, and changes nothing.
 
 We read LG's own firmware to see which TVs have the output:
 
@@ -186,7 +210,7 @@ We read LG's own firmware to see which TVs have the output:
 | **Tested** | webOS 25 | 2022 C2 (OLED65C2PUA), firmware 33.31.68 | Works |
 | **Should work** | webOS 22, 23, 24 and 25 | 2022 and newer, OLED and LCD | Every firmware we read has the output, the gate and the driver |
 | **Should work, new in 1.0.4** | webOS 26 | 2022 and newer, OLED and LCD | LG moved the switch to systemprofile, so it's turned on a different way (below).  Checked against the C2's webOS 26 firmware, not yet tried on a webOS 26 TV |
-| **Won't work** | webOS 4, 5 and 6 | 2018 to 2021 | The output isn't in their firmware.  The app says so and changes nothing |
+| **Speakers + USB, new in 1.1.0** | webOS 4, 5 and 6 | 2018 to 2021 | LG's output isn't in their firmware, so USB Audio copies the sound instead, where the TV shows a sound feed.  Not tried yet.  Otherwise the app says so and changes nothing |
 | **Already on** | | 42" OLED Flex (LX3Q) | LG turns it on itself.  USB Audio has nothing to change |
 
 We read 27 firmware files, from a 2018 OLED to the 2026 OLEDs and LCDs.  The output appeared with webOS 22 and is in every firmware since, launch firmware and webOS upgrades alike, including webOS 26.  Every LG kernel we have (99 of them) has the USB audio driver: built in on most chips, and LG's own module on a few (the G4 on webOS 26, UR-series LCDs), which USB Audio loads.
@@ -244,6 +268,10 @@ sh usb-audio.sh test           # a 3 second tone (test left, test right)
 sh usb-audio.sh report         # a short report for asking for help
 sh usb-audio.sh update-check   # a newer release?  update-install gets it
 sh usb-audio.sh changes        # what changed in this version
+sh usb-audio.sh output copy    # speakers + USB (output lg: LG's USB output); switches now when it's on
+sh usb-audio.sh find-feed      # with something playing: which of the TV's sound feeds to copy
+sh usb-audio.sh volume 40      # speakers + USB: the USB device's volume, kept for that device
+sh usb-audio.sh set delay 120  # speakers + USB: also format S32_LE, engine pipe, volcap 60, feed 0,13
 ```
 
 Turned on over SSH, it's listed as turned on by **SSH**, and only `off` over SSH (or the app's switch) removes that claim.
@@ -260,7 +288,7 @@ If it works on a computer without installing a driver, it very likely does.  Gam
 That's LG's: this output has no sound modes or equalizer, the same as on the OLED Flex.  Use the device's own settings instead.
 
 **Can I use a USB headset and my soundbar at the same time?**
-No, Sound Out is one output at a time, as with LG's other outputs.  Unplugging the headset puts the soundbar back.
+With LG's USB output, no: Sound Out is one output at a time, as with LG's other outputs, and unplugging the headset puts the soundbar back.  With [Speakers + USB](#speakers--usb) (new in 1.1.0), yes: the TV keeps its Sound Out, speakers or soundbar, and the headset gets a copy.
 
 **Does it pass Dolby Atmos or Dolby Digital through?**
 No, USB carries plain PCM.  The TV decodes everything first, so you hear every app and input, but not as a bitstream.
@@ -322,6 +350,7 @@ Working with an AI assistant?  [docs/ai/GUIDE.md](docs/ai/GUIDE.md) is written f
 ## Thanks
 
 - [Glasshouse](https://github.com/rorygallagher2024/glasshouse), whose code documents the same gate in LG's settings (to hide the option where it's off).
+- [webos-usb-dac-audio](https://github.com/Quadry92/webos-usb-dac-audio) and [webos-audiostream-remote](https://github.com/nickvsnetworking/webos-audiostream-remote), for the copy approach and the `hw:0,13` feed that Speakers + USB builds on.
 - The [webOS Homebrew project](https://www.webosbrew.org/) and the Homebrew Channel, which make apps like this possible, and [epk2extract](https://github.com/openlgtv/epk2extract), which made reading LG's firmware possible.
 
 ## More from OhMyBahGosh

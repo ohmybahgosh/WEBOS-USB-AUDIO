@@ -1,0 +1,25 @@
+#!/bin/sh
+# Stands in for arecord in the tests.
+#   -l                  the capture devices in $UA_ROOT/.arecord-l
+#   -D plughw:C,D ... -d N   N seconds: sound when "C,D" is a line of
+#                       $UA_ROOT/.feeds-live, silence otherwise
+#   no -d               runs until stopped (the copy), writing silence
+printf 'arecord %s\n' "$*" >> "$UA_ROOT/.audio.log"
+case " $* " in *" -l "*) cat "$UA_ROOT/.arecord-l" 2>/dev/null; exit 0 ;; esac
+dev='' dur=''
+while [ $# -gt 0 ]; do
+    case "$1" in -D) dev=$2; shift ;; -d) dur=$2; shift ;; esac
+    shift
+done
+feed=${dev#plughw:}
+feed=${feed#hw:}
+if [ -n "$dur" ]; then
+    if grep -qx "$feed" "$UA_ROOT/.feeds-live" 2>/dev/null; then
+        head -c 20000 /dev/urandom | tr '\000' 'x'
+    else
+        head -c 20000 /dev/zero
+    fi
+    exit 0
+fi
+[ -n "${FAKE_ARECORD_FAIL:-}" ] && { echo "arecord: audio open error: Device or resource busy" >&2; exit 1; }
+sleep "${FAKE_COPY_SECS:-4}"

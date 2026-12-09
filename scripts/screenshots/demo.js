@@ -6,7 +6,10 @@ function tv(o) {
         owners: ['org.ohmybahgosh.usbaudio'], added: true, hook: true, override: 'none', kernel: 'ready',
         soundOutput: 'tv_speaker_external_arc', usbOutput: false, prevOutput: 'tv_speaker_external_arc',
         device: { present: false, card: '', name: '', channels: '', rates: '', playing: false },
-        lastApply: { time: now - 7400, result: 'on (saved copy: cleaned)' }, webos: '10.3.1', firmware: '33.31.68' };
+        lastApply: { time: now - 7400, result: 'on (saved copy: cleaned)' }, webos: '10.3.1', firmware: '33.31.68',
+        output: 'lg', outputChoice: '', lgSupported: true,
+        copy: { supported: true, fails: [], running: false, state: '', feed: '0,13', feedFound: false, feeds: ['0,13 o22 Capture 13', '0,10 o22 Capture 10'],
+            engine: 'auto', format: 'S16_LE', delay: 100, volume: null, volumeControl: false, volumeCap: 100 } };
     for (var k in o) { base[k] = o[k]; }
     return base;
 }
@@ -20,7 +23,15 @@ var TVS = {
     flex: tv({ state: 'lg', flagStock: true, owners: [], added: false, hook: false, lastApply: { time: 0, result: '' } }),
     // A G4 on webOS 26: LG's own USB audio module, not loaded until "on"
     module: tv({ state: 'off', flagLive: false, owners: [], added: false, hook: false, kernel: 'module', lastApply: { time: 0, result: '' }, webos: '11.0.1', firmware: '03.10.05' }),
-    unavailable: tv({ state: 'unavailable', supported: false, fails: ['audiod'], flagLive: false, owners: [], hook: false, lastApply: { time: 0, result: '' }, webos: '6.4.0' })
+    // A webOS 6 TV: no LG USB output, speakers + USB copying to a DAC
+    copy: tv({ output: 'copy', lgSupported: false, owners: ['org.ohmybahgosh.usbaudio'], added: false, soundOutput: 'tv_speaker', prevOutput: '',
+        device: { present: true, card: '2', name: 'Schiit Modi+', channels: '2', rates: '44100, 48000, 96000, 192000', playing: true },
+        lastApply: { time: now - 7400, result: 'on (speakers + USB)' }, webos: '6.5.3', firmware: '03.53.45',
+        copy: { supported: true, fails: [], running: true, state: 'playing card=2 feed=0,13 engine=alsaloop format=S16_LE delay=100', feed: '0,13', feedFound: true,
+            feeds: ['0,13 MARS CAPTURE_TEST'], engine: 'auto', format: 'S16_LE', delay: 100, volume: 30, volumeControl: true, volumeCap: 100 } }),
+    copyoff: tv({ state: 'off', output: 'copy', lgSupported: false, flagLive: false, owners: [], added: false, hook: false, soundOutput: 'tv_speaker',
+        lastApply: { time: 0, result: '' }, webos: '6.5.3', firmware: '03.53.45' }),
+    unavailable: tv({ state: 'unavailable', supported: false, fails: ['audiod'], flagLive: false, owners: [], hook: false, lastApply: { time: 0, result: '' }, webos: '6.4.0', lgSupported: false, copy: { supported: false, fails: ['feed'], feeds: [], feed: '', delay: 100, volumeCap: 100 } })
 };
 var REPORT = 'USB Audio 1.0.0 report, 2026-11-28 17:02:11\nModel: OLED65C2PUA\nwebOS: 10.3.1  firmware: 33.31.68  chip: o22  kernel: 5.4.268-329.ptl4tv.5\nnode: v16.20.2\n\nUSB sound: On\nTurned on by: org.ohmybahgosh.usbaudio\nUSB device: USB Audio Device (card 2, 2 channels, 48000 Hz, playing)\nSound Out: usb_speaker\nLast start: Sat Nov 28 15:01:02 2026: on (saved copy: cleaned)\n';
 var m = /[?&]tv=(\w+)/.exec(window.location.search);
@@ -36,6 +47,10 @@ window.UA_DEMO = function (args, cb) {
         else if (a === 'test') { cb(true, 'Played a 3 second tone (both) through usb_speaker.\n', ''); }
         else if (a === 'on') { s.state = 'on'; s.hook = true; s.owners = ['org.ohmybahgosh.usbaudio']; cb(true, 'USB sound is on.  Plug in a USB headset, speaker or DAC, or pick it in Settings > Sound > Sound Out > Use Wired Speaker > USB Device.\n', ''); }
         else if (a === 'off') { s.state = 'off'; s.hook = false; s.owners = []; s.usbOutput = false; s.soundOutput = s.prevOutput; cb(true, 'USB sound is off, and the TV is as LG ships it.\n', ''); }
+        else if (a === 'output') { s.output = args.split(' ')[1]; cb(true, 'Switched.\n', ''); }
+        else if (a === 'volume') { s.copy.volume = +args.split(' ')[1]; cb(true, 'Volume for this USB device: ' + s.copy.volume + '%.\n', ''); }
+        else if (a === 'set') { var kv = args.split(' '); if (kv[1] === 'delay') { s.copy.delay = +kv[2]; } cb(true, 'Saved: ' + kv[1] + ' ' + kv[2] + '.\n', ''); }
+        else if (a === 'find-feed') { s.copy.feedFound = true; cb(true, 'The TV\'s sound is on feed hw:0,13.  Speakers + USB copies that one.\n', ''); }
         else if (a === 'use') { s.usbOutput = true; s.soundOutput = 'usb_speaker'; cb(true, 'The sound now goes to ' + s.device.name + '.\n', ''); }
         else if (a === 'update-check') {
             // ?upd=1: a newer signed release waiting

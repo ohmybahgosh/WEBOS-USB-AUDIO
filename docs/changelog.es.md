@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [1.1.0] - 2026-12-09
+
+### Added
+
+- **Altavoces + USB.**  Una segunda forma de llevar el sonido a un dispositivo USB: el televisor sigue sonando por su propia Salida de sonido, y una copia del sonido va al dispositivo USB.  Es lo que USB Audio usa en televisores sin la salida USB de LG (webOS 4 a 6), y se puede elegir en cualquier televisor en **Salida**.  La app tiene las filas **Volumen USB** y **Retardo de audio** (◀ ▶ en el mando), y **Buscar el sonido del TV**, que escucha cada fuente de sonido del televisor mientras algo suena.  El volumen se guarda para cada dispositivo USB y empieza en el 30 %.  Reproduce con `alsaloop`, que mantiene sincronizados los relojes del televisor y del dispositivo, o con `arecord` y `aplay` donde `alsaloop` no funciona, y solo detiene los procesos que inició.  Se basa en la idea de copia de webos-usb-dac-audio y en la fuente `hw:0,13` que documentó webos-audiostream-remote.  Aún no se ha probado en un televisor: un informe ayuda.
+
 ## [1.0.4] - 2026-12-01
 
 ### Added

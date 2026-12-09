@@ -15,6 +15,8 @@ Everything lives in `/var/lib/webosbrew/usb-audio/`:
 | `prev-output` | The last Sound Out that wasn't the USB device, so "off" can put the sound back. |
 | `usb-audio.sh`, `ua.js` | The copy the startup hook runs.  It's always the newest version any sharing app carries. |
 | `updating.<app id>` | A timestamp written while that app updates itself, so its replaced folder isn't taken for an uninstall. |
+| `copying` | There while USB sound is on as speakers + USB (a copy of the TV's sound), not LG's output. |
+| `copy.conf` | Speakers + USB settings, `name=value` per line: `output`, `feed`, `delay`, `format`, `engine`, `device`, `volcap`, and a `vol_<usb id>` per device. |
 | `log`, `last-apply`, `backups/`, `boot.log` | The change log, the last start's result, backups of configd's file, and the hook's output. |
 
 There's one startup hook: `/var/lib/webosbrew/init.d/50-usb-audio`, which runs `usb-audio.sh apply` from the shared folder in the background.
@@ -28,7 +30,10 @@ sh assets/usb-audio.sh on --owner app.tivibro.tv # add this app's line, turn on,
 sh assets/usb-audio.sh off --owner app.tivibro.tv
 sh assets/usb-audio.sh use                       # switch Sound Out to the USB device, when asked
 sh assets/usb-audio.sh test [left|right]         # a 3 second tone
+sh assets/usb-audio.sh output lg|copy            # LG's USB output, or speakers + USB
 ```
+
+Speakers + USB is one more way to turn on the same switch: the owners, the hook and the uninstall rules below are the same.  `status --json` says which is on in `output` (`lg` or `copy`), and has a `copy` object (feed, volume, delay, state).
 
 USB Audio's own app passes no `--owner` (run from its own folder, it's `org.ohmybahgosh.usbaudio`).  Any other app always passes `--owner` with its own app id.
 
