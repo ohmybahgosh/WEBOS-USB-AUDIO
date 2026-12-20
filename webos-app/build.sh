@@ -14,9 +14,10 @@ VERSION=$(sed -n 's/^VERSION="\(.*\)"$/\1/p' "$ROOT/usb-audio.sh")
 DIST="$HERE/dist"
 OUT="$HERE/out"
 rm -rf "$DIST" "$OUT"
-mkdir -p "$DIST/assets" "$OUT" "$ROOT/.cache"
+mkdir -p "$DIST/assets/alsa" "$OUT" "$ROOT/.cache"
 cp -R "$HERE/src/." "$DIST/"
 cp "$ROOT/usb-audio.sh" "$ROOT/ua.js" "$ROOT/update.js" "$ROOT/CHANGELOG.md" "$DIST/assets/"
+cp "$ROOT/alsa/session.sh" "$ROOT/alsa/compat.sh" "$DIST/assets/alsa/"
 chmod 755 "$DIST/assets/usb-audio.sh"
 cp "$ROOT/LICENSE" "$DIST/LICENSE" 2>/dev/null || true
 # The copier for speakers + USB (copier/), built for the TV by copier/build.sh

@@ -9,6 +9,13 @@
 #   FAKE_SET_FAIL       configd refuses setConfigs
 #   FAKE_SOUND_FAIL     webOS refuses to change Sound Out
 printf '%s\n' "$*" >> "$UA_ROOT/.luna.log"
+apply_sound() {
+    printf '%s\n' "$1" > "$UA_ROOT/.sound"
+    if [ -f "$UA_ROOT/.tv-volume-$1" ]; then
+        cat "$UA_ROOT/.tv-volume-$1" > "$UA_ROOT/.tv-volume"
+    fi
+}
+
 case "$*" in
     *service.config/*)
         [ -n "${FAKE_CONFIGD_DOWN:-}" ] && { echo '{"returnValue":false,"errorText":"Service does not exist"}'; exit 1; } ;;
@@ -47,6 +54,15 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
         [ -n "${FAKE_SUB_HOLD:-}" ] && sleep 30
         exit 0 ;;
     *getSystemSettings*soundOutput*)
+        if [ -f "$UA_ROOT/.sound-pending" ]; then
+            read -r reads pending < "$UA_ROOT/.sound-pending"
+            if [ "$reads" -gt 1 ]; then
+                printf '%s %s\n' "$((reads - 1))" "$pending" > "$UA_ROOT/.sound-pending"
+            else
+                apply_sound "$pending"
+                rm "$UA_ROOT/.sound-pending"
+            fi
+        fi
         printf '{"subscribed":false,"category":"sound","method":"getSystemSettings","settings":{"soundOutput":"%s"},"returnValue":true}\n' "$(cat "$UA_ROOT/.sound" 2>/dev/null || echo tv_speaker)" ;;
     *setSystemSettings*soundOutput*)
         [ -n "${FAKE_SOUND_FAIL:-}" ] && { echo '{"returnValue":false,"errorText":"busy"}'; exit 0; }
@@ -56,7 +72,9 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
             [ -f "$UA_ROOT/.has-headphone" ] || { echo '{"returnValue":false,"errorText":"There is No matched extended item: soundOutput"}'; exit 0; }
             [ -f "$UA_ROOT/.headphone-reverts" ] && { echo '{"returnValue":true}'; exit 0; } ;;
         esac
-        printf '%s' "$4" | sed -n 's/.*"soundOutput":"\([^"]*\)".*/\1/p' > "$UA_ROOT/.sound"
+        route=$(printf '%s' "$4" | sed -n 's/.*"soundOutput":"\([^"]*\)".*/\1/p')
+        if [ -n "${FAKE_SOUND_DELAY:-}" ]; then printf '%s %s\n' "$FAKE_SOUND_DELAY" "$route" > "$UA_ROOT/.sound-pending"
+        else apply_sound "$route"; fi
         echo '{"returnValue":true}' ;;
     # The Homebrew Channel installing an update; FAKE_INSTALL_FAIL: a bad download
     *hbchannel.service/install*)
@@ -68,6 +86,7 @@ open(db,'w').write(json.dumps(d,indent=4))" "$4" "$UA_ROOT/.live" "$UA_ROOT/var/
     #   FAKE_SP_NONE         no audioRenderer profile
     #   FAKE_RESCAN_IGNORED  rescan changes nothing
     *systemprofile/debug/rescan*)
+        if [ -n "${FAKE_RESCAN_FAIL:-}" ]; then echo '{"returnValue":false}'; exit 0; fi
         if [ -z "${FAKE_RESCAN_IGNORED:-}" ]; then
             _d="$UA_ROOT/var/webos-profile"
             [ -f "$UA_ROOT/.sp-bind" ] && _d=$(cat "$UA_ROOT/.sp-bind")

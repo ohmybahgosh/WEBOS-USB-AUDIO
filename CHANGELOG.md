@@ -2,6 +2,12 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [Unreleased]
+
+- Added experimental Native LG with ALSA compatibility for reviewed webOS 26 configurations.  Compatible devices use ordinary Native LG.  Conversion asks before restarting audio.
+- Optional startup resume uses the approved USB device.  After an external uninstall or replacement, the pinned copy can restore stock audio.  Turn compatibility off before updating.
+- On the tested C3, manual reactivation after reboot without startup consent and explicit Resume after a boot without the dongle each returned USB volume to 10.  Automatic startup and normal reconnects preserved it.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

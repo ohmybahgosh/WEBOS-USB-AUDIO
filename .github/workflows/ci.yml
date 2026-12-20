@@ -19,7 +19,8 @@ jobs:
           persist-credentials: false
       - name: ShellCheck the script (POSIX sh, like the TV)
         run: |
-          shellcheck -s sh usb-audio.sh tests/run.sh tests/fakebin/luna-send tests/fakebin/mount tests/fakebin/umount tests/fakebin/modprobe tests/fakebin/nyx-cmd tests/fakebin/paplay tests/fakebin/uname tests/fakebin/uacopy tests/fakebin/amixer tests/fakebin/arecord webos-app/build.sh copier/build.sh
+          shellcheck -s sh usb-audio.sh alsa/session.sh alsa/compat.sh tests/alsa-session.sh \
+            tests/run.sh tests/fakebin/luna-send tests/fakebin/mount tests/fakebin/umount tests/fakebin/modprobe tests/fakebin/nyx-cmd tests/fakebin/paplay tests/fakebin/uname tests/fakebin/uacopy tests/fakebin/amixer tests/fakebin/arecord webos-app/build.sh copier/build.sh
           shellcheck scripts/firmware-audit/survey.sh
           shellcheck -s sh scripts/ai-context.sh docs/tivibro-sync/usb-audio-sync.sh
       - name: Script parses under dash and busybox sh
@@ -28,6 +29,20 @@ jobs:
           sudo apt-get install -y -qq busybox dash
           dash -n usb-audio.sh
           busybox sh -n usb-audio.sh
+
+  alsa-config:
+    name: ALSA configuration
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Check the developer probe and configuration
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libasound2t64
+          python3 tests/alsa-config.py
+          sh tests/alsa-session.sh
 
   copier:
     name: Copier (build, measurements)
@@ -89,6 +104,7 @@ jobs:
       - name: Release signatures and the update check's keys
         run: |
           sh webos-app/build.sh --no-package
+          test "$(ls webos-app/dist/assets/alsa)" = "$(printf 'compat.sh\nsession.sh\n')"
           node tests/check-signing.js .cache/tweetnacl-1.0.3-nacl-fast.min.js
       - name: Build the IPK and manifest
         run: |
@@ -98,6 +114,7 @@ jobs:
         run: |
           pip install --upgrade playwright
           python3 -m playwright install --with-deps chromium
+          python3 tests/ui-alsa.py
           python3 scripts/screenshots/shoot.py /tmp/shots-en
           UA_LANG=ru python3 scripts/screenshots/shoot.py /tmp/shots-ru
           UA_LANG=es python3 scripts/screenshots/shoot.py /tmp/shots-es

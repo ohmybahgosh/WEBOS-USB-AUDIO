@@ -2,6 +2,15 @@
 
 Instructions for AI coding agents (Claude Code, Codex, Cursor, Copilot and others) working in this repository.  Read [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md) too: SECURITY.md lists everything the app is allowed to do as root.  The full guide, with where things go and how to test without a TV, is [docs/ai/GUIDE.md](docs/ai/GUIDE.md); `sh scripts/ai-context.sh` builds it into one file with every function in the script.
 
+## Native ALSA invariants
+
+- `0bab1b6` is the latest hardware-validated functional checkpoint.  The evidence applies to the documented C3 setup.  Before replacing a safeguard, show equivalent behavior and regressions for the failure it addressed, with owner-run evidence where LG behavior is involved.  See [the evidence and its limits](docs/development/findings.md).
+- Keep the volatile, no-clobber override inert until the confirmed stock service invocation can authorize device-zero USB playback at PCM open.  Preserve raw capture and unrelated PCMs.  Keep the managed tmpfs generation and verify expiry separately from the decision to resume.  See [playback evidence](docs/development/findings.md#playback-and-configuration) and [boot evidence](docs/development/findings.md#boot-ownership-and-recovery).
+- Journal intent before one scoped restart and verify fresh invocations of both active stock services.  Record completion before checking conversion eligibility.  Keep Off independent of playback readiness, the probe and activation fingerprints.  The pinned copy must recover its owned state without the installed app or shared script.  See [restart evidence](docs/development/findings.md#restart-discovery-and-sound-out) and [recovery evidence](docs/development/findings.md#boot-ownership-and-recovery).
+- Rediscover only the verified attached interface once after arming.  Let LG handle ordinary reconnects.  Observe asynchronous route changes, preserve a later non-USB choice, and cap only the final fallback using the existing mute-aware handback.  See [routing evidence](docs/development/findings.md#restart-discovery-and-sound-out).
+
+## Repository rules
+
 - `usb-audio.sh` is plain POSIX `sh` that runs as root under busybox on the TV.  No bashisms (`[[ ]]`, arrays, `local`, `echo -e`), no `A && B || C` (use `if`), and don't let a pipe close early (`head`, or `awk` with `exit`): GitHub's runners ignore SIGPIPE, and the writer's error lands in the output.  Use `awk 'NR == 1'`.
 - `ua.js` is the script's helper for configd's answers and LG's saved settings file.  It's ES5 for the TV's old Node.js: no `let`, `const`, arrow functions or template literals.
 - Everything the script reads goes through the paths at the top, so the tests can move them under `UA_ROOT`.  `luna-send`, `modprobe`, `paplay`, `nyx-cmd` and `uname` go through `UA_LUNA`, `UA_MODPROBE`, `UA_PAPLAY`, `UA_NYX` and `UA_UNAME`.  Every `luna-send` reads `< /dev/null`: on the TV it otherwise eats the script's input.

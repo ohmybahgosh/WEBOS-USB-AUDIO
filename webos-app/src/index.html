@@ -32,9 +32,9 @@
         <span class="tab" tabindex="0" data-tab="more">More</span>
       </nav>
       <div class="rows" id="rows">
-      <div class="btn" tabindex="0" data-tab="sound" data-action="main"><span>USB sound<small id="main-hint"></small></span> <span class="tog" id="tog-main"></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="main"><span><span id="main-label">USB sound</span><small id="main-hint"></small></span> <span class="tog" id="tog-main"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="output" id="output-row" style="display:none"><span>Output<small id="output-hint"></small></span></div>
-      <div class="btn" tabindex="0" data-tab="sound" data-action="use" id="use-row"><span>Use the USB device now<small id="use-hint"></small></span></div>
+      <div class="btn" tabindex="0" data-tab="sound" data-action="use" id="use-row"><span><span id="use-label">Use the USB device now</span><small id="use-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="vol" data-adjust="vol" id="vol-row" style="display:none"><span>USB volume<small id="vol-hint"></small></span> <span class="adj" id="vol-val"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="delay" data-adjust="delay" id="delay-row" style="display:none"><span>Audio delay<small id="delay-hint"></small></span> <span class="adj" id="delay-val"></span></div>
       <div class="btn" tabindex="0" data-tab="sound" data-action="usbonly" id="usbonly-row" style="display:none"><span>USB only<small id="usbonly-hint"></small></span> <span class="tog" id="tog-usbonly"></span></div>
@@ -56,6 +56,7 @@
       <div class="btn" tabindex="0" data-tab="test" data-action="device"><span>Device details<small>what the TV sees: name, formats, rates, channels</small></span></div>
       <div class="btn btn-update" tabindex="0" data-tab="more" data-action="update" id="upd-row" style="display:none"><span><span id="upd-title">Update available</span><small id="upd-sub"></small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="update" id="updates-row"><span>Updates<small id="update-hint">checks for a newer USB Audio when the app opens</small></span></div>
+      <div class="btn" tabindex="0" data-tab="more" data-action="alsaStartup" id="alsa-startup-row" style="display:none"><span>Resume ALSA compatibility at startup</span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="help"><span>Help and report<small>a short report to paste when asking for help</small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="lang"><span>Language<small id="lang-hint"></small></span></div>
       <div class="btn" tabindex="0" data-tab="more" data-action="licenses"><span>Licenses<small>USB Audio's and TweetNaCl's</small></span></div>

@@ -28,7 +28,7 @@ The parts in this repository:
 
 ## Rules that are not optional
 
-**It runs as root on someone's TV.**  Never write a system partition, change LG's own files, restart a service or kill a process.  The one mount allowed is the webOS 26 RAM copy of `/var/webos-profile`: never write the real folder (systemprofile saves what it merges, so a file left there would stay on), and unmount it with `umount -l` for every mount of `usb-audio-profile`, since the TV's mounts are shared.  Every change needs a way back, and a start without the hook must always be a stock TV.  SECURITY.md lists everything the app is allowed to do as root; keep it true.
+**It runs as root on someone's TV.**  Use the webOS 26 RAM copy for `/var/webos-profile` and never write the real folder.  The app verifies ownership before unmounting the copy, including shared mount aliases.  Experimental ALSA compatibility adds explicit consent for checked audio restarts and keeps an independent recovery copy.  See the [ALSA evidence and design](../development/findings.md) before changing those safeguards.  [SECURITY.md](../../SECURITY.md) lists the permitted root operations.
 
 **`profile.list` is shared.**  About a dozen LG services read it.  Always write the live list plus or minus `usbSoundOutput`, every other entry kept in order (`with_flag`, `without_flag`), never a list made up.  Never add `gaming`.  Never take the name out where LG ships it (`stock_get` reads LG's own layers).
 

@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [Sin publicar]
+
+- Se añadió la compatibilidad ALSA experimental para la salida nativa de LG en configuraciones revisadas de webOS 26.  Los dispositivos compatibles usan la salida nativa habitual.  La conversión pide permiso antes de reiniciar el audio.
+- La reanudación opcional al arrancar usa el dispositivo USB autorizado.  Tras una desinstalación o sustitución externa, la copia de recuperación puede restaurar el sonido original.  Desactiva la compatibilidad antes de actualizar.
+- En el C3 probado, el volumen USB volvió a 10 al reactivar manualmente tras reiniciar sin permiso de arranque y al elegir Reanudar tras arrancar sin el receptor USB.  El arranque automático y las reconexiones normales mantuvieron el volumen.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

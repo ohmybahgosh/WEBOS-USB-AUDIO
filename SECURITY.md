@@ -24,7 +24,13 @@ Please don't open a public issue for a security problem.  Use GitHub's private v
 - **The TV's volume, when the sound comes back from USB:** turning USB sound off, switching to Speakers + USB, or the unplug watcher putting the previous output back makes LG bring that output back at the volume it last had there.  So USB Audio mutes the TV first (`master/muteVolume`, or `com.webos.audio/setMuted`), switches, lowers the volume to `safevol` (10 unless set) if it's higher (`master/setVolume`, or `com.webos.audio/setVolume`), and unmutes it if it wasn't muted before.  It never raises the TV's volume.
 - **Its own files:** `/var/lib/webosbrew/usb-audio/` (settings, the copy the startup hook runs, backups, a log) and the startup hook `/var/lib/webosbrew/init.d/50-usb-audio`.  Per-start files go in `/tmp/usb-audio/`, a folder only root can write.
 
-It never writes a system partition, changes LG's own files, restarts a service or kills a process.  The only thing it mounts is that RAM copy, on webOS 26.  It never touches another app's files or settings.
+Stock Native LG and Speakers + USB use the operations above.  The optional ALSA compatibility backend adds the root operations below and asks for consent before audio service restarts.
+
+## Experimental ALSA compatibility
+
+The [compatibility backend](alsa/README.md) reads stock ALSA configuration, systemd properties and process and USB metadata.  Its optional probe uses a private temporary config.  With restart consent it writes an owned override and gate under `/tmp/ua-alsa`, publishes a no-clobber link at `/home/root/.asoundrc`, and requests one checked restart of LG's audio pair.  It uses the existing RAM native switch, sends one targeted USB add after arming, and preserves or restores Sound Out with the existing mute and volume protection.  Off disarms and removes only owned state and can request one checked cache-clearing restart.
+
+The private recovery copy, ownership record and optional startup consent live under `/var/lib/webosbrew/usb-audio-alsa`.  The existing startup hook can reconcile expired owned state and resume the approved device with separate consent.  The signed updater requires Off before installation.  See the [ALSA ownership and recovery evidence](docs/development/findings.md#boot-ownership-and-recovery).
 
 ## Network
 

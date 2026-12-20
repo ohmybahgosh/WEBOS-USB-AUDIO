@@ -2,7 +2,19 @@
 # Stands in for umount in the tests (umount -l DIR)
 [ "$1" = -l ] && shift
 M="$UA_ROOT/proc/mounts"
-grep -q " $1 " "$M" 2>/dev/null || exit 1
-awk -v d="$1" '$2 != d' "$M" > "$M.new" && mv "$M.new" "$M"
-[ "$1" = "$UA_ROOT/var/webos-profile" ] && rm -f "$UA_ROOT/.sp-bind"
+I="$UA_ROOT/proc/self/mountinfo"
+_source=$(awk -v d="$1" '$2 == d { print $1 }' "$M")
+[ -n "$_source" ] || exit 1
+_peers=''
+_ram="$UA_ROOT/tmp/usb-audio/webos-profile"
+if [ -n "${FAKE_PROFILE_DETACH_PEERS:-}" ] && [ "$1" != "$_ram" ]; then _peers=$_source; fi
+awk -v d="$1" -v s="$_peers" -v ram="$_ram" '$2 != d && !(s && $1 == s && $2 != ram)' "$M" > "$M.new" &&
+    mv "$M.new" "$M" || exit 1
+if [ -f "$I" ]; then
+    awk -v d="$1" -v s="$_peers" -v ram="$_ram" '$5 != d && !(s && $(NF-1) == s && $5 != ram)' "$I" > "$I.new" &&
+        mv "$I.new" "$I" || exit 1
+fi
+if ! awk -v d="$UA_ROOT/var/webos-profile" '$2 == d {found=1} END {exit !found}' "$M"; then
+    rm -f "$UA_ROOT/.sp-bind"
+fi
 exit 0

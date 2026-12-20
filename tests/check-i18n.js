@@ -14,6 +14,7 @@ var SRC = path.join(ROOT, 'webos-app/src');
 var app = fs.readFileSync(path.join(SRC, 'app.js'), 'utf8');
 var html = fs.readFileSync(path.join(SRC, 'index.html'), 'utf8');
 var sh = fs.readFileSync(path.join(ROOT, 'usb-audio.sh'), 'utf8');
+var alsa = fs.readFileSync(path.join(ROOT, 'alsa/session.sh'), 'utf8');
 
 var box = { window: {}, navigator: { language: 'en-US' }, document: {} };
 box.window.localStorage = { getItem: function () { return null; }, setItem: function () {} };
@@ -54,7 +55,8 @@ Object.keys(I.dicts).forEach(function (lang) {
 // The script's messages the app can show: the reasons (why), the commands
 // section, and a start's result (last), with sample values for variables
 var whyBody = sh.split('# ------------------------------------------------------------- the checks')[1].split('# ------------------------------------------------------------- owners')[0];
-var body = whyBody + sh.split('# ------------------------------------------------------------- commands')[1].split('# ------------------------------------------------------------- updating this app')[0];
+var body = whyBody + sh.split('cmd_output() {')[1].split('# ------------------------------------------------------------- updating this app')[0];
+body += alsa.split('alsa_app_status() {')[0] + alsa.split('alsa_app_off() {')[1].split('if [ "$1" = reconcile ]')[0];
 body += '\nsay "$DATA is a link, not a folder.  Nothing was changed."';
 var sample = {
     '$FLAG': 'usbSoundOutput', '$DB': '/var/preferences/configd_factory_db.json', '$CLEAN': 'busy', '$_to': 'tv_speaker',

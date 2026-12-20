@@ -33,8 +33,9 @@
 # "off" unmounts it, and a start without the hook is a stock TV.  It's found
 # by what audiod reads, not by the webOS version.
 #
-# It never writes a system partition, restarts a service or kills a
-# process.  The only thing it mounts is that RAM copy, on webOS 26.  It never switches the sound to the USB device
+# Ordinary native enablement never writes a system partition or restarts a
+# service.  The optional ALSA backend requires separate restart consent.
+# The only thing native enablement mounts is that RAM copy, on webOS 26.  It never switches the sound to the USB device
 # by itself ("use" does, when asked).  "off" puts the sound back to the
 # output it had before, first, so nobody is left in silence.
 #
@@ -48,11 +49,12 @@
 #                     sound output, the last start
 #   check [--json]    read-only: would "on" work on this TV, and why not
 #   on                turn on now and at every start (adds the startup hook)
+#   on --alsa --accept-audio-restarts  explicit native compatibility when needed
 #   off               sound back to the previous output, then turn off and
 #                     remove the hook (kept on while another app wants it)
+#   off --accept-audio-restarts  turn off or recover app-owned ALSA compatibility
 #   use               switch the sound to the plugged-in USB device now
-#   output lg|copy    LG's USB output, or speakers + USB (a copy of the TV's
-#                     sound, for webOS 4 to 6 or to keep the speakers on)
+#   output auto|lg|alsa|copy  choose how USB Audio turns on
 #   feeds | find-feed the TV's sound feeds; find the one carrying sound
 #                     (with something playing)
 #   volume 0-100      speakers + USB: the USB device's volume, kept per device
@@ -116,6 +118,14 @@ KEEP_BACKUPS="${UA_KEEP_BACKUPS:-3}"
 HOOK="$R/var/lib/webosbrew/init.d/50-usb-audio"
 # Per-start files, in RAM, in a folder only root can write
 RUN="$R/tmp/usb-audio"
+# Keep ALSA recovery outside the shared directories legacy scripts remove.
+ALSA_RUNTIME="$R/tmp/ua-alsa"
+ALSA_SESSION="$ALSA_RUNTIME/session"
+ALSA_LEGACY_SESSION="$R/run/ua-alsa-session"
+ALSA_STORE="$R/var/lib/webosbrew/usb-audio-alsa"
+ALSA_SCRIPT=/var/lib/webosbrew/usb-audio-alsa/usb-audio.sh
+ALSA_OLD_RECORD="$DATA/alsa-compat"
+ALSA_RECORD="$ALSA_STORE/record"
 # Updating this app: the last check, the install's state and log
 UPD="$RUN/self-update"
 RELEASES="${UA_RELEASE_BASE:-https://github.com/ohmybahgosh/WEBOS-USB-AUDIO/releases}"
@@ -146,10 +156,11 @@ CFG=luna://com.webos.service.config
 SPROF=luna://com.webos.service.systemprofile
 SP_DIR="$R/var/webos-profile"
 SP_RAM="$RUN/webos-profile"
-SP_SRC=usb-audio-profile
+SP_SRC='usb-audio-profile'
 SP_FILE=override/usb-audio_profile.json
 SP_VALUE='{"audioRenderer":{"enableUsbSoundOutput":true}}'
 MOUNTS="$R/proc/mounts"
+MOUNTINFO="$R/proc/self/mountinfo"
 MOUNT="${UA_MOUNT:-mount}"
 UMOUNT="${UA_UMOUNT:-umount}"
 SET=luna://com.webos.service.settings
@@ -249,13 +260,66 @@ sp_live() {
     case "$_pa" in *'"enableUsbSoundOutput":true'*) LIVE=$FLAG ;; esac
     return 0
 }
-sp_mounted() { awk -v s="$SP_SRC" -v d="$SP_DIR" '$1 == s && $2 == d { f = 1 } END { exit !f }' "$MOUNTS" 2>/dev/null; }
-sp_rescan() { luna -n 1 "$SPROF/debug/rescan" '{}' >/dev/null 2>&1; }
+sp_mounted() { awk -v s="${1:-$SP_SRC}" -v d="$SP_DIR" '$1 == s && $2 == d { f = 1 } END { exit !f }' "$MOUNTS" 2>/dev/null; }
+sp_rescan() {
+    _rescan=$(luna -n 1 "$SPROF/debug/rescan" '{}' 2>/dev/null) || return 1
+    ok_answer "$(printf '%s' "$_rescan" | tr -d ' \t\r\n')"
+}
+
+# The nonce names the tmpfs. Propagated mounts must also refer to the
+# same filesystem root and shared peer group at a RAM or profile path.
+sp_mount_layout() {
+    [ ! -L "$RUN" ] && [ ! -L "$SP_RAM" ] && [ ! -L "$SP_DIR" ] || return 1
+    awk -v source="$1" -v ram="$SP_RAM" -v bind="$SP_DIR" \
+        -v ram_suffix="${SP_RAM#"$R"}" -v bind_suffix="${SP_DIR#"$R"}" -v paths="${2:-}" '
+        function ends_with(path, suffix) {
+            return length(path) >= length(suffix) &&
+                   substr(path, length(path)-length(suffix)+1) == suffix
+        }
+        {
+            path=$5
+            mounts[path]++
+            children[$2]++
+            group=""
+            for (i=7; i<=NF && $i!="-"; i++) {
+                if ($i ~ /^shared:[1-9][0-9]*$/) group=$i
+            }
+            if (i+3 != NF) { bad=1; next }
+            if ($(i+2) != source) {
+                if (path == ram || path == bind || index(path, ram "/") == 1 ||
+                    index(path, bind "/") == 1) bad=1
+                next
+            }
+            if ($(i+1) != "tmpfs" || $4 != "/" || $3 !~ /^[0-9]+:[0-9]+$/ ||
+                path !~ /^\// || index(path, "\\")) bad=1
+            if (path != ram && path != bind) {
+                if ((!ends_with(path, ram_suffix) && !ends_with(path, bind_suffix)) || !group) bad=1
+            }
+            if (n++ && (device != $3 || peer != group)) bad=1
+            device=$3
+            peer=group
+            owned[path]=$1
+        }
+        END {
+            for (path in owned) {
+                if (mounts[path] != 1 || children[owned[path]]) bad=1
+            }
+            if (!NR || bad) exit 1
+            if (paths == "paths") {
+                for (path in owned) print length(path), path
+            } else if ((bind in owned) && (ram in owned)) print "bound"
+            else if (bind in owned) print "bind"
+            else if (ram in owned) print "ram"
+            else if (n) print "aliases"
+            else print "clear"
+        }' "$MOUNTINFO"
+}
+sp_matches() { sp_live && [ "$(jb "$LIVE")" = "$(jb "$1")" ]; }
 # sp_wait WANT: systemprofile answers on (1) or off (empty), within 5 seconds
 sp_wait() {
     _pw=0
     while :; do
-        sp_live && [ "$(jb "$LIVE")" = "$(jb "$1")" ] && return 0
+        sp_matches "$1" && return 0
         [ "$_pw" -ge "${UA_SP_WAIT:-5}" ] && return 1
         sleep 1
         _pw=$((_pw + 1))
@@ -264,31 +328,57 @@ sp_wait() {
 # Every mount of the copy goes: the TV's mounts are shared, so it also shows
 # in the apps' sandboxes, and systemprofile keeps the folder open (lazy)
 sp_unmount() {
+    if [ "$#" -gt 0 ]; then
+        _mounts=$(sp_mount_layout "$1" paths) || return 1
+        [ -n "$_mounts" ] || return 0
+        _ordered=$(printf '%s\n' "$_mounts" | sort -rn)
+        while read -r _length _m; do
+            # Detaching one shared mount may already have removed its peers.
+            _mounts=$(sp_mount_layout "$1" paths) || return 1
+            if printf '%s\n' "$_mounts" | grep -Fxq "$_length $_m"; then
+                "$UMOUNT" -l "$_m" || return 1
+            fi
+        done <<EOF_MOUNTS
+$_ordered
+EOF_MOUNTS
+        [ "$(sp_mount_layout "$1")" = clear ] || return 1
+        rmdir "$SP_RAM" 2>/dev/null || :
+        return 0
+    fi
     awk -v s="$SP_SRC" '$1 == s { print length($2), $2 }' "$MOUNTS" 2>/dev/null | sort -rn | cut -d ' ' -f 2- |
         while read -r _m; do "$UMOUNT" -l "$_m" 2>/dev/null; done
     rmdir "$SP_RAM" 2>/dev/null
     ! awk -v s="$SP_SRC" '$1 == s { f = 1 } END { exit !f }' "$MOUNTS" 2>/dev/null
 }
 sp_on() {
-    if ! sp_mounted; then
+    if [ "$#" -gt 0 ] && [ "$(sp_mount_layout "$1")" != clear ]; then return 1; fi
+    if ! sp_mounted "${1:-$SP_SRC}"; then
         [ -d "$SP_DIR" ] && [ ! -L "$SP_DIR" ] || return 1
         secure_run
         mkdir -p "$SP_RAM" || return 1
-        "$MOUNT" -t tmpfs -o size=8m,mode=0755 "$SP_SRC" "$SP_RAM" || { rmdir "$SP_RAM" 2>/dev/null; return 1; }
+        "$MOUNT" -t tmpfs -o size=8m,mode=0755 "${1:-$SP_SRC}" "$SP_RAM" || { rmdir "$SP_RAM" 2>/dev/null; return 1; }
         if ! cp -a "$SP_DIR/." "$SP_RAM/" || ! mkdir -p "$SP_RAM/override" \
             || ! write_file "$SP_RAM/$SP_FILE" "$SP_VALUE" || ! "$MOUNT" -o bind "$SP_RAM" "$SP_DIR"; then
-            sp_unmount
+            sp_unmount "$@"
             return 1
         fi
         log_change profile-mounted "$SP_DIR"
     fi
-    sp_rescan
-    sp_wait 1 && return 0
+    if [ "$#" -gt 0 ]; then
+        if [ "$(sp_mount_layout "$1")" = bound ] && sp_rescan && sp_wait 1; then return 0; fi
+    else
+        sp_rescan
+        sp_wait 1 && return 0
+    fi
     # systemprofile didn't take it: leave the TV as it was
-    sp_unmount && sp_rescan
+    sp_unmount "$@" && sp_rescan
     return 1
 }
 sp_off() {
+    if [ "$#" -gt 0 ]; then
+        sp_unmount "$1" && sp_rescan && sp_wait '' && [ "$(sp_mount_layout "$1")" = clear ]
+        return
+    fi
     sp_mounted || return 0
     sp_unmount || return 1
     log_change profile-unmounted "$SP_DIR"
@@ -309,7 +399,7 @@ stock_get() {
     if [ "$MODE" = profile ]; then
         # With the copy mounted, LG's own value is the one under it: off,
         # since "on" stops when LG turns it on
-        if sp_mounted; then STOCK=''; return 0; fi
+        if sp_profile_copy_mounted; then STOCK=''; return 0; fi
         _sl=$LIVE
         sp_live || return 1
         STOCK=$LIVE LIVE=$_sl
@@ -420,10 +510,13 @@ sound_get() {
 }
 sound_set() {
     _ss=$(luna -n 1 "$SET/setSystemSettings" "{\"category\":\"sound\",\"settings\":{\"soundOutput\":\"$1\"}}" 2>/dev/null)
-    ok_answer "$_ss" || return 1
+    ok_answer "$_ss" && sound_wait "$1"
+}
+sound_selected() { [ "$(sound_get)" = "$1" ]; }
+sound_wait() {
     _st=0
     while [ "$_st" -lt 5 ]; do
-        [ "$(sound_get)" = "$1" ] && return 0
+        sound_selected "$1" && return 0
         sleep 1
         _st=$((_st + 1))
     done
@@ -448,11 +541,11 @@ tv_set_volume() {
     ok_answer "$_sa"
 }
 safe_vol() { _sv=$(sed -n 's/^safevol=//p' "$DATA/copy.conf" 2>/dev/null | awk 'NR == 1'); case "$_sv" in ''|*[!0-9]*) say 10 ;; *) [ "$_sv" -gt 100 ] && _sv=100; say "$_sv" ;; esac; }
-# volume_cap_now: the TV's volume, lowered to safevol if it's above it
+# volume_cap_now OUTPUT: lower the fallback volume only while it is selected
 volume_cap_now() {
     tv_volume
     _vs=$(safe_vol)
-    if [ -n "$TVVOL" ] && [ "$TVVOL" -gt "$_vs" ]; then
+    if [ -n "$TVVOL" ] && [ "$TVVOL" -gt "$_vs" ] && [ "$(sound_get)" = "$1" ]; then
         tv_set_volume "$_vs" && log_change volume-safe "$TVVOL -> $_vs"
     fi
     return 0
@@ -464,7 +557,7 @@ sound_handback() {
     [ -n "$_hm" ] || tv_mute true
     sound_set "$1"
     _hr=$?
-    volume_cap_now
+    if [ "$_hr" -eq 0 ]; then volume_cap_now "$1"; fi
     [ -n "$_hm" ] || tv_mute false
     return "$_hr"
 }
@@ -480,17 +573,26 @@ note_prev() {
 
 # ------------------------------------------------------------- the device
 
-# DEV_CARD, DEV_NAME, DEV_CH, DEV_RATES, DEV_PLAYING for the first USB card,
+usb_playback_entries() {
+    awk '/USB-Audio/ && $1 ~ /^[0-9]+$/ { n=$1; sub(/.*USB-Audio - /, ""); print n, $0 }' "$ASOUND/cards" |
+        while read -r card name; do
+            for pcm in "$ASOUND/card$card"/pcm*p; do
+                if [ -d "$pcm" ]; then printf '%s %s\n' "$card" "$name"; fi
+            done
+        done
+}
+
+# DEV_CARD, DEV_NAME, DEV_CH, DEV_RATES, DEV_PLAYING for the first USB playback card,
 # and DEV_FORMATS (its playback formats) with DEV_S16 (1: it takes 16-bit).
 # LG's own USB output only ever sends 16-bit (S16_LE), so a device without
 # it, like a DAC that only takes 24 or 32 bits, stays silent there.
 device() {
     DEV_CARD='' DEV_NAME='' DEV_CH='' DEV_RATES='' DEV_PLAYING='' DEV_FORMATS='' DEV_S16=''
     [ -f "$ASOUND/cards" ] || return 1
-    _dv=$(awk '/USB-Audio/ { n = $1; sub(/.*USB-Audio - /, ""); print n; print; exit }' "$ASOUND/cards")
+    _dv=$(usb_playback_entries | awk 'NR == 1')
     [ -n "$_dv" ] || return 1
-    DEV_CARD=$(printf '%s\n' "$_dv" | awk 'NR == 1')
-    DEV_NAME=$(printf '%s\n' "$_dv" | awk 'NR == 2')
+    DEV_CARD=${_dv%% *}
+    DEV_NAME=${_dv#* }
     _cd="$ASOUND/card$DEV_CARD"
     if [ -f "$_cd/stream0" ]; then
         DEV_CH=$(awk '/^Playback:/ { p = 1; next } /^Capture:/ { p = 0 } p && /Channels:/ && !c { c = $2 } END { print c }' "$_cd/stream0")
@@ -577,6 +679,44 @@ why() {
 # ------------------------------------------------------------- owners
 
 owners() { grep -v '^$' "$OWNERS" 2>/dev/null; }
+alsa_recovery_pending() {
+    [ -e "$ALSA_STORE/record" ] || [ -L "$ALSA_STORE/record" ] ||
+        [ -e "$ALSA_OLD_RECORD" ] || [ -L "$ALSA_OLD_RECORD" ]
+}
+alsa_load() {
+    [ -f "$HERE/alsa/session.sh" ] && [ -f "$HERE/alsa/compat.sh" ] || return 1
+    # shellcheck source=alsa/session.sh
+    . "$HERE/alsa/session.sh"
+}
+alsa_recovery_copy() (
+    for dir in "$ALSA_STORE" "$ALSA_STORE/alsa"; do
+        [ ! -L "$dir" ] && [ "$(stat -c '%u %a' "$dir" 2>/dev/null)" = "0 700" ] || return 1
+    done
+    for file in "$R$ALSA_SCRIPT" "$ALSA_STORE/ua.js" "$ALSA_STORE/alsa/session.sh" "$ALSA_STORE/alsa/compat.sh"; do
+        [ -f "$file" ] && [ ! -L "$file" ] || return 1
+    done
+)
+alsa_app_profile_mounted() (
+    alsa_load && alsa_app_read && sp_mounted "$SP_SRC-$app_nonce"
+)
+sp_profile_copy_mounted() {
+    sp_mounted || { alsa_recovery_pending && alsa_app_profile_mounted; }
+}
+alsa_status() (
+    if ! alsa_recovery_pending; then say disabled
+    elif alsa_load; then
+        if alsa_lock_busy; then say working; else alsa_app_status; fi
+    else say "recovery-needed Run status from the compatible development checkout."
+    fi
+)
+alsa_save_sound_out() (
+    alsa_load || return 0
+    umask 077
+    alsa_lock
+    alsa_app_read && [ "$app_phase" = ready ] && [ "$(alsa_boot_generation)" = "$app_boot" ] && alsa_startup_read || return 0
+    _out=$(sound_get)
+    if [ -n "$_out" ] && [ "$_out" != "$startup_route" ]; then alsa_startup_write "$_out"; fi
+)
 owner_add() {
     has_line "$(owners)" "$1" && return 0
     secure_data
@@ -619,16 +759,21 @@ hook_install() {
         cp "$HELPER" "$DATA/ua.js.new" && mv -f "$DATA/ua.js.new" "$DATA/ua.js" || return 1
         copier_copy "$COPIER"
     fi
+    hook_write /var/lib/webosbrew/usb-audio/usb-audio.sh /var/lib/webosbrew/usb-audio/boot.log
+}
+hook_write() {
     mkdir -p "${HOOK%/*}" || return 1
-    cat > "$HOOK.new" <<EOF
+    hook_body "$@" > "$HOOK.new" || return 1
+    chmod 755 "$HOOK.new" && mv -f "$HOOK.new" "$HOOK"
+}
+hook_body() {
+    cat <<EOF
 #!/bin/sh
-# Added by USB Audio (or TiviBro): turns on LG's USB sound output at every start.
-# Turn it off in the app, or: sh /var/lib/webosbrew/usb-audio/usb-audio.sh off
-S=/var/lib/webosbrew/usb-audio/usb-audio.sh
-[ -f "\$S" ] && (sh "\$S" apply < /dev/null > /var/lib/webosbrew/usb-audio/boot.log 2>&1 &)
+# USB Audio startup: apply or reconcile the selected backend.
+S=$1
+[ -f "\$S" ] && (sh "\$S" apply < /dev/null > $2 2>&1 &)
 exit 0
 EOF
-    chmod 755 "$HOOK.new" && mv -f "$HOOK.new" "$HOOK"
 }
 hook_remove() { rm -f "$HOOK"; }
 # copier_copy FILE: the copier next to the hook's copy of the script, when
@@ -653,6 +798,7 @@ SHARERS="$APP_ID app.tivibro.tv"
 # After an app update, the copy the hook runs gets the newest script any
 # sharing app carries, so whichever app was updated last brings its fixes
 refresh_copy() {
+    if alsa_recovery_pending; then return 0; fi
     [ -f "$DATA/usb-audio.sh" ] || return 0
     _best=$DATA/usb-audio.sh
     for _sa in $SHARERS; do
@@ -700,13 +846,18 @@ sound_event() {
         _sw=0
         while device && [ "$_sw" -lt "${UA_UNPLUG_WAIT:-3}" ]; do sleep 1; _sw=$((_sw + 1)); done
         if device; then write_file "$PREV" "$_sn"; return 0; fi
-        # Unplugged: LG has already switched, at that output's own volume
-        volume_cap_now
+        # Protect the final fallback. C3 logs showed an intermediate route
+        # volume write before eARC handback. See docs/development/findings.md.
+        [ "$(sound_get)" = "$_sn" ] || return 0
         _sp=$(cat "$PREV" 2>/dev/null)
-        if [ -n "$_sp" ] && ! is_usb "$_sp" && [ "$_sp" != "$_sn" ] && [ "$(sound_get)" = "$_sn" ]; then
-            if sound_handback "$_sp"; then log_change sound-restored "$_sn -> $_sp"
-            else log_change sound-restore-failed "$_sn -> $_sp"; fi
+        if [ -n "$_sp" ] && ! is_usb "$_sp" && [ "$_sp" != "$_sn" ]; then
+            if sound_handback "$_sp"; then
+                log_change sound-restored "$_sn -> $_sp"
+                return 0
+            fi
+            log_change sound-restore-failed "$_sn -> $_sp"
         fi
+        volume_cap_now "$_sn"
         return 0
     fi
     write_file "$PREV" "$_sn"
@@ -723,7 +874,7 @@ watch_start() {
     [ -n "${UA_NOWATCH:-}" ] && return 0
     watch_pid >/dev/null && return 0
     secure_run
-    _ws="$DATA/usb-audio.sh"
+    _ws=${1:-"$DATA/usb-audio.sh"}
     [ -f "$_ws" ] || _ws=$SELF
     if command -v setsid >/dev/null 2>&1; then
         setsid sh "$_ws" watch < /dev/null > "$RUN/watch.log" 2>&1 &
@@ -757,7 +908,10 @@ cmd_watch() {
             _wn=$(printf '%s' "$_wline" | sed -n 's/.*"soundOutput"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')
             [ -n "$_wn" ] || continue
             # The first answer is where it is now, not a change
-            [ -n "$_wl" ] && sound_event "$_wl" "$_wn"
+            if [ -n "$_wl" ] && [ "$_wl" != "$_wn" ]; then
+                sound_event "$_wl" "$_wn"
+                if [ -f "$ALSA_STORE/startup" ]; then alsa_save_sound_out; fi
+            fi
             _wl=$_wn
         done < "$RUN/watch.fifo"
         # Followed for a while before it dropped: start the count again
@@ -1556,15 +1710,28 @@ cmd_set() {
     say "Saved: $_sn ${_sv:-auto}."
 }
 
-# output lg|copy: which way "on" works, switching now when it's on
+# Choose how "on" works.  The ALSA choice is saved with USB off and needs
+# separate restart consent before activation.
 cmd_output() {
     is_root || die "$(why root)"
-    case "${1:-}" in lg|copy) ;; *) die "Usage: sh usb-audio.sh output lg|copy" ;; esac
-    _po=$(cget output)
-    cset output "$1"
     _o1=$(owners | awk 'NR == 1')
+    case "${1:-}" in
+        auto) _choice='' ;;
+        lg|copy) _choice=$1 ;;
+        alsa)
+            [ -z "$_o1" ] || die "Turn USB sound off before choosing ALSA compatibility."
+            _choice=$1 ;;
+        *) die "Usage: sh usb-audio.sh output auto|lg|alsa|copy" ;;
+    esac
+    _po=$(cget output)
+    cset output "$_choice" || return 1
     if [ -z "$_o1" ]; then
-        if [ "$1" = copy ]; then say "Saved: \"on\" turns on speakers + USB."; else say "Saved: \"on\" turns on LG's USB output."; fi
+        case "$1" in
+            auto) say "Saved: Automatic." ;;
+            alsa) say "Saved: Native LG with ALSA compatibility." ;;
+            copy) say "Saved: \"on\" turns on speakers + USB." ;;
+            lg) say "Saved: \"on\" turns on LG's USB output." ;;
+        esac
         return 0
     fi
     if ( cmd_on "$_o1" ); then return 0; fi
@@ -1607,7 +1774,14 @@ cmd_check() {
 cmd_on() {
     _ow=${1:-$(default_owner)}
     is_root || die "$(why root)"
-    _want=$(cget output)
+    alsa_recovery_pending && die "Turn off ALSA compatibility before changing backends."
+    _want=${2:-$(cget output)}
+    if [ "$_want" = alsa ]; then
+        case "$_ow" in
+            "$APP_ID"|ssh) die "ALSA compatibility needs explicit audio restart consent." ;;
+            *) _want='' ;;
+        esac
+    fi
     if [ "$_want" = copy ]; then copy_on "$_ow"; return 0; fi
     if [ -z "$_want" ] && ! check_all && copy_check; then copy_on "$_ow"; return 0; fi
     # A plugged-in device that doesn't take 16-bit can't play LG's output
@@ -1664,6 +1838,7 @@ cmd_on() {
 cmd_off() {
     _ow=${1:-}
     is_root || die "$(why root)"
+    alsa_recovery_pending && die "Run off --accept-audio-restarts to restore stock audio."
     # Who stays on after this one goes
     if [ -n "$_ow" ]; then _gone=$_ow; else _gone="$APP_ID
 ssh"; fi
@@ -1685,30 +1860,39 @@ ssh"; fi
 # undo: sound back first, then the name out of the list, the saved copy
 # cleaned, the hook and the state folder removed
 undo() {
+    if alsa_recovery_pending; then return 1; fi
     watch_stop
     copy_stop
     usbonly_release
     # On a TV only ever in speakers + USB, LG's switch was never touched
     if [ -f "$ADDED" ] || ! copying; then lg_undo || return 1; fi
+    if alsa_recovery_pending; then return 1; fi
     hook_remove
     [ -d "$DATA" ] && [ ! -L "$DATA" ] && rm -rf "$DATA"
     [ -d "$RUN" ] && [ ! -L "$RUN" ] && rm -rf "$RUN"
     return 0
 }
 
-# lg_undo: the sound off the USB device first, then LG's switch off and its
-# saved copy cleaned
-lg_undo() {
-    _cur=$(sound_get)
+lg_handback() {
+    _cur=${3:-}
+    if [ -z "$_cur" ]; then _cur=$(sound_get); fi
+    if [ "${1:-}" = require-output ] && [ -z "$_cur" ]; then return 1; fi
     if is_usb "$_cur"; then
         _to=$(cat "$PREV" 2>/dev/null)
-        if [ -z "$_to" ] || is_usb "$_to"; then _to=tv_speaker; fi
+        if [ -z "$_to" ] || is_usb "$_to"; then _to=${2:-tv_speaker}; fi
         if ! sound_handback "$_to"; then
             say "Couldn't move the sound off the USB device (to $_to), so nothing was turned off.  Pick another Sound Out and try again."
             return 1
         fi
         log_change sound-back "$_cur"
     fi
+    return 0
+}
+
+# lg_undo: the sound off the USB device first, then LG's switch off and its
+# saved copy cleaned
+lg_undo() {
+    lg_handback "${1:-}" || return 1
     if configd_up 0 && stock_get; then
         if has_line "$LIVE" "$FLAG" && [ -f "$ADDED" ] && ! has_line "$STOCK" "$FLAG"; then
             backup_db off
@@ -1742,6 +1926,11 @@ last() {
 
 # At every start, from the hook: one try, never a loop
 cmd_apply() {
+    if alsa_recovery_pending; then
+        if [ -f "$ALSA_RECORD" ] && alsa_load; then cmd_alsa_app reconcile "$WAIT"; return $?; fi
+        say "ALSA compatibility needs explicit Off."
+        return 0
+    fi
     [ -n "$(owners)" ] || { say "No owners: nothing to do."; return 0; }
     refresh_copy
     # Owners whose app was uninstalled
@@ -1784,6 +1973,9 @@ cmd_apply() {
 
 cmd_use() {
     is_root || die "$(why root)"
+    if alsa_recovery_pending && [ "$(alsa_status)" != armed ]; then
+        die "ALSA compatibility is inactive or could not be verified.  Check status and recover it before selecting USB."
+    fi
     device || die "No USB sound device is plugged in."
     if copying; then say "In speakers + USB, the sound already goes to the speakers and to $DEV_NAME."; return 0; fi
     if ! live_get || ! has_line "$LIVE" "$FLAG"; then die "USB sound is off.  Turn it on first."; fi
@@ -1791,6 +1983,7 @@ cmd_use() {
     is_usb "$_cur" && { say "The sound already goes to $DEV_NAME."; return 0; }
     note_prev
     sound_set usb_speaker || die "webOS didn't switch to the USB device."
+    if [ -f "$ALSA_STORE/startup" ]; then alsa_save_sound_out; fi
     log_change sound-usb "$_cur"
     say "The sound now goes to $DEV_NAME."
 }
@@ -1821,6 +2014,7 @@ upd_state() {
     mv "$UPD/state.json.tmp" "$UPD/state.json"
 }
 upd_get() { sed -n "s/.*\"$1\":\"\([^\"]*\)\".*/\1/p" "$UPD/check.json" 2>/dev/null | awk 'NR == 1'; }
+alsa_update_busy() { grep -Eq '"state":"(starting|installing)"' "$UPD/state.json" 2>/dev/null; }
 
 update_check() {
     _n=$(find_node)
@@ -1855,10 +2049,11 @@ upd_valid() {
 }
 
 update_install() {
+    if alsa_recovery_pending; then die '{"error":"alsa-off-required"}'; fi
     grep -q '"newer":true' "$UPD/check.json" 2>/dev/null || die '{"error":"nothing-newer"}'
     upd_valid || die '{"error":"bad-check"}'
     cp "$SELF" "$UPD/run.sh"
-    upd_state starting "$(upd_get latest)"
+    upd_state starting "$(upd_get latest)" || return 1
     if command -v setsid >/dev/null 2>&1; then
         setsid sh "$UPD/run.sh" update-run < /dev/null > "$UPD/log" 2>&1 &
     else
@@ -1868,9 +2063,11 @@ update_install() {
 }
 
 update_run() {
+    if alsa_recovery_pending; then upd_state failed '' alsa-off-required; return 1; fi
     upd_valid || { upd_state failed '' bad-check; return 1; }
     _u=$(upd_get ipkUrl); _h=$(upd_get sha256); _v=$(upd_get latest)
-    upd_state installing "$_v"
+    upd_state installing "$_v" || return 1
+    if alsa_recovery_pending; then upd_state failed "$_v" alsa-off-required; return 1; fi
     # So the next start doesn't take the replaced folder for an uninstall
     [ -d "$DATA" ] && now > "$DATA/updating.$APP_ID"
     # The Homebrew Channel downloads it, checks the SHA-256 and installs it,
@@ -1985,11 +2182,17 @@ status_json() {
     printf '"device":{"present":%s,"card":%s,"name":%s,"channels":%s,"rates":%s,"playing":%s,"formats":%s,"sixteenBit":%s},' \
         "$(jb "$DEV_NAME")" "$(js "$DEV_CARD")" "$(js "$DEV_NAME")" "$(js "$DEV_CH")" "$(js "$DEV_RATES")" "$(jb "$DEV_PLAYING")" "$(js "$DEV_FORMATS")" "$(jb "$DEV_S16")"
     printf '"lastApply":{"time":%s,"result":%s},' "$(jn "${_lr%% *}")" "$(js "${_lr#* }")"
+    _alsa=$(alsa_status)
+    case "$_alsa" in *' '*) _alsa_detail=${_alsa#* } ;; *) _alsa_detail='' ;; esac
+    printf '"alsaCompatibility":{"state":%s,"detail":%s,"startup":%s},' "$(js "${_alsa%% *}")" "$(js "$_alsa_detail")" \
+        "$(jb "$( [ -f "$ALSA_STORE/startup" ] && echo 1)")"
     printf '"mode":%s,"webos":%s,"firmware":%s}\n' "$(js "$MODE")" "$(js "$(webos)")" "$(js "$(firmware)")"
 }
 
 status_text() {
     gather
+    _alsa=$(alsa_status)
+    say "ALSA compatibility: $_alsa"
     case "$STATE" in
         on) say "USB sound: On" ;;
         off) say "USB sound: Off" ;;
@@ -2007,7 +2210,7 @@ status_text() {
     if [ -n "$DEV_NAME" ]; then
         _pl=''; [ -n "$DEV_PLAYING" ] && _pl=', playing'
         say "USB device: $DEV_NAME (card $DEV_CARD, $DEV_CH channels, $DEV_RATES Hz$_pl)"
-        if [ -z "$DEV_S16" ]; then
+        if [ -z "$DEV_S16" ] && [ "$_alsa" != armed ]; then
             say "  It doesn't take 16-bit sound ($DEV_FORMATS), and LG's USB output only sends 16-bit, so it stays silent there."
             copying || say "  Speakers + USB plays to it: sh usb-audio.sh output copy"
         fi
@@ -2037,7 +2240,7 @@ report() {
     status_text
     say ""
     if [ "$MODE" = profile ]; then
-        say "Switch: systemprofile audioRenderer (webOS 26)  copy mounted: $(sp_mounted && echo yes || echo no)"
+        say "Switch: systemprofile audioRenderer (webOS 26)  copy mounted: $(sp_profile_copy_mounted && echo yes || echo no)"
         say "Live: $(jb "$LIVE")  LG's: $(jb "$STOCK")"
     else
         say "Live list: $(lines "$LIVE" | tr '\n' ' ')"
@@ -2068,6 +2271,51 @@ case "${2:-}" in --owner) _owner=${3:-}; [ -n "$_owner" ] || die "--owner needs 
 case "$_owner" in *[!A-Za-z0-9._-]*) die "That isn't an app id: $_owner" ;; esac
 
 mode
+
+case "${1:-}" in
+    on|off|use|apply|output|set)
+        if { ! alsa_recovery_pending && { [ -e "$ALSA_SESSION" ] || [ -L "$ALSA_SESSION" ]; }; } ||
+            [ -e "$ALSA_LEGACY_SESSION" ] || [ -L "$ALSA_LEGACY_SESSION" ]; then
+            die "Restore the experimental ALSA session before changing USB Audio settings."
+        fi
+        ;;
+esac
+case "${1:-}" in
+    output|set) alsa_recovery_pending && die "Turn off ALSA compatibility before changing backends." ;;
+esac
+if [ "${1:-}:${2:-}" = on:--alsa ]; then
+    [ "$#" = 3 ] && [ "${3:-}" = --accept-audio-restarts ] ||
+        die "Usage: sh usb-audio.sh on --alsa --accept-audio-restarts"
+    alsa_load || die "This copy does not carry the ALSA compatibility scripts."
+    cmd_alsa_app on
+    exit $?
+fi
+case "${1:-}" in
+    alsa-startup|alsa-resume)
+        [ "$#" = 2 ] && [ "$2" = --accept-audio-restarts ] ||
+            die "Usage: sh usb-audio.sh $1 --accept-audio-restarts"
+        alsa_load || die "This copy does not carry the ALSA compatibility scripts."
+        cmd_alsa_app "${1#alsa-}"
+        exit $?
+        ;;
+esac
+if [ "${1:-}:${2:-}" = off:--accept-audio-restarts ]; then
+    [ "$#" = 2 ] || die "Usage: sh usb-audio.sh off --accept-audio-restarts"
+    alsa_recovery_pending || die "There is no app-owned ALSA compatibility state."
+    # Only the managed-generation format delegates to a pinned package.
+    # Older development installs can use the checkpoint that owns them.
+    if [ -e "$ALSA_OLD_RECORD" ] || [ -L "$ALSA_OLD_RECORD" ]; then
+        die "Run Off from the ALSA recovery copy or a compatible development checkout."
+    fi
+    if is_root && alsa_recovery_copy && ! [ "$SELF" -ef "$R$ALSA_SCRIPT" ] &&
+        [ -f "$ALSA_RECORD" ] && [ ! -L "$ALSA_RECORD" ] && read -r _ generation _ < "$ALSA_RECORD"; then
+        case "$generation" in g*) ;; *) die "Run Off from the ALSA recovery copy or a compatible development checkout." ;; esac
+        exec sh "$R$ALSA_SCRIPT" off --accept-audio-restarts
+    fi
+    alsa_load || die "Run Off from the ALSA recovery copy or a compatible development checkout."
+    cmd_alsa_app off
+    exit $?
+fi
 
 case "${1:-status}" in
     status) if [ "${2:-}" = --json ]; then status_json; else status_text; fi ;;
