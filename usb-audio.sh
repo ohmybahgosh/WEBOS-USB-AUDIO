@@ -77,7 +77,8 @@
 #   apply             what the startup hook runs
 #   watch             runs in the background while it's on: after the USB
 #                     device is unplugged, puts back the output you had
-#                     before when LG picks plain TV Speaker instead
+#                     before when LG picks plain TV Speaker instead, and
+#                     sets the volume of a device LG doesn't set itself
 #   version
 #
 #   on and off take --owner APP_ID (another app sharing the switch).
@@ -138,6 +139,9 @@ WAIT="${UA_WAIT:-20}"
 # The unplug watcher: its PID, and how many times it reconnects at most
 WATCH_PID="$RUN/watch.pid"
 WATCH_TRIES="${UA_WATCH_TRIES:-5}"
+# Next to it, for a device whose volume LG doesn't set: LG's volume messages
+VOL_FIFO="$RUN/vol.fifo"
+VOL_LPID="$RUN/vol.lpid"
 GONE_WAIT="${UA_GONE_WAIT:-5}"
 
 FLAG=usbSoundOutput
@@ -737,6 +741,7 @@ watch_stop() {
     _wl=$(cat "$RUN/watch.lpid" 2>/dev/null)
     rm -f "$WATCH_PID"
     case "$_wl" in ''|*[!0-9]*) ;; *) kill "$_wl" 2>/dev/null ;; esac
+    lgvol_stop
     kill "$_wp" 2>/dev/null
     return 0
 }
@@ -745,6 +750,7 @@ cmd_watch() {
     secure_run
     watch_pid >/dev/null && return 0
     echo $$ > "$WATCH_PID"
+    lgvol_watch &
     _wt=0 _wl=''
     while [ -n "$(owners)" ] && [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] && [ "$_wt" -lt "$WATCH_TRIES" ]; do
         _wt=$((_wt + 1))
@@ -766,7 +772,99 @@ cmd_watch() {
         [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] || break
         sleep "${UA_WATCH_RETRY:-5}"
     done
-    [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] && rm -f "$WATCH_PID"
+    if [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ]; then
+        rm -f "$WATCH_PID"
+        lgvol_stop
+    fi
+    return 0
+}
+
+# ------------------------------------------------------------- the remote's volume on LG's USB output
+#
+# LG sets a USB device's volume through its mixer control, found by name:
+# "PCM", "Speaker" or "Headphone" (in libumi).  Some devices name theirs
+# after themselves (a Behringer UMC204HD has "UMC204HD 192k Output"), so LG's
+# volume bar moves, and even mute changes nothing.  For those the watcher
+# follows LG's volume (a luna subscription, so nothing is polled) and sets
+# the control, on the same curve as speakers + USB.  A device LG sets itself
+# is left alone, and so is one without a volume control.
+
+# lgvol_ctl CARD: the control to set, "-" for none, nothing when amixer
+# didn't answer.  A microphone's monitor level (sidetone) isn't the volume.
+lgvol_ctl() {
+    _ga=$("$AMIXER" -c "$1" scontrols 2>/dev/null | sed -n "s/^Simple mixer control '\(.*\)',[0-9]*$/\1/p")
+    [ -n "$_ga" ] || return 0
+    _gf=-
+    _old_ifs=$IFS
+    IFS='
+'
+    for _g in $_ga; do
+        case "$("$AMIXER" -c "$1" sget "$_g" 2>/dev/null)" in *pvolume*) ;; *) continue ;; esac
+        case "$_g" in
+            PCM|Speaker|'Speaker Volume'|Headphone) _gf=-; break ;;
+            *[Mm]ic*|*[Ss]idetone*) ;;
+            *) [ "$_gf" = - ] && _gf=$_g ;;
+        esac
+    done
+    IFS=$_old_ifs
+    say "$_gf"
+}
+# lgvol_event LINE: one message from LG's volume subscription.  LG sends one
+# when the volume or mute changes and when the sound moves to another output,
+# so a device just plugged in, at its own full volume, is set right away.
+lgvol_event() {
+    case "$1" in *'"soundOutput":"usb_speaker"'*|*'"soundOutput": "usb_speaker"'*) ;; *) return 0 ;; esac
+    tv_parse "$1"
+    [ -n "$TVVOL" ] || return 0
+    usb_card || return 0
+    if [ "$UCARD $UUID" != "$LGV_DEV" ]; then
+        LGV_CTL=$(lgvol_ctl "$UCARD") LGV_SW='' LGV_DB=''
+        [ -n "$LGV_CTL" ] || return 0
+        LGV_DEV="$UCARD $UUID"
+        if [ "$LGV_CTL" != - ]; then
+            case "$("$AMIXER" -c "$UCARD" sget "$LGV_CTL" 2>/dev/null)" in *pswitch*) LGV_SW=1 ;; esac
+            if hw_has_db "$UCARD" "$LGV_CTL"; then LGV_DB=1; fi
+            log_change volume-control "$LGV_CTL"
+        fi
+    fi
+    [ "$LGV_CTL" != - ] || return 0
+    if [ -n "$TVMUTE" ] || [ "$TVVOL" -eq 0 ]; then
+        if [ -n "$LGV_SW" ]; then set -- mute; else set -- '0%'; fi
+    else
+        if [ -n "$LGV_DB" ]; then set -- "$(pct_db "$TVVOL")dB"; else set -- "$TVVOL%"; fi
+        [ -n "$LGV_SW" ] && set -- unmute "$1"
+    fi
+    "$AMIXER" -q -c "$UCARD" sset "$LGV_CTL" -- "$@" > /dev/null 2>&1
+}
+lgvol_stop() {
+    _gl=$(cat "$VOL_LPID" 2>/dev/null)
+    rm -f "$VOL_LPID"
+    case "$_gl" in ''|*[!0-9]*) ;; *) kill "$_gl" 2>/dev/null ;; esac
+    return 0
+}
+# lgvol_watch: runs next to the watcher, for as long as the watcher does
+lgvol_watch() {
+    _gt=0 LGV_DEV=''
+    while [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] && [ "$_gt" -lt "$WATCH_TRIES" ]; do
+        _gt=$((_gt + 1))
+        rm -f "$VOL_FIFO"
+        mkfifo "$VOL_FIFO" || break
+        "$LUNA" -i luna://com.webos.service.audio/master/getVolume '{"subscribe":true}' < /dev/null > "$VOL_FIFO" 2>/dev/null &
+        echo $! > "$VOL_LPID"
+        _gs=$(now)
+        while read -r _gm; do
+            [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] || break
+            # LG's sound service isn't up yet: ask again
+            case "$_gm" in *'"returnValue":false'*) break ;; esac
+            lgvol_event "$_gm"
+        done < "$VOL_FIFO"
+        lgvol_stop
+        # Followed for a while before it dropped: start the count again
+        [ $(($(now) - _gs)) -ge 600 ] && _gt=0
+        rm -f "$VOL_FIFO"
+        [ "$(cat "$WATCH_PID" 2>/dev/null)" = $$ ] || break
+        sleep "${UA_WATCH_RETRY:-5}"
+    done
     return 0
 }
 

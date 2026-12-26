@@ -1,6 +1,7 @@
 #!/bin/sh
 # Stands in for amixer in the tests.  $UA_ROOT/.mixer-ctl: the USB card's
-# control name (none: no hardware volume control).  The software volume
+# control names, one per line (none: no hardware volume control; one that
+# starts with "Capture" has no playback volume).  The software volume
 # ("USB Audio Copy") exists once aplay opened ua_play (.softvol).  The level
 # is kept in .mixer-pct: 0-100%, -45 to 0 dB in 30 even steps.
 printf 'amixer %s\n' "$*" >> "$UA_ROOT/.audio.log"
@@ -18,12 +19,13 @@ set_level() {
     esac
     echo "$pct" > "$UA_ROOT/.mixer-pct"
 }
-last=''
-for a in "$@"; do last=$a; done
+last='' name='' prev=''
+for a in "$@"; do last=$a; [ "$prev" = sget ] && name=$a; prev=$a; done
 case " $* " in
-    *" scontrols "*) [ -n "$ctl" ] && printf "Simple mixer control '%s',0\n" "$ctl"; exit 0 ;;
+    *" scontrols "*) [ -n "$ctl" ] && printf '%s\n' "$ctl" | sed "s/.*/Simple mixer control '&',0/"; exit 0 ;;
     *" sget USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; show "USB Audio Copy"; exit 0 ;;
-    *" sget "*) [ -n "$ctl" ] && show "$ctl"; exit 0 ;;
+    *" sget Capture"*) printf "Simple mixer control '%s',0\n  Capabilities: cvolume cswitch\n" "$name"; exit 0 ;;
+    *" sget "*) [ -n "$ctl" ] && show "$name"; exit 0 ;;
     *" sset USB Audio Copy "*) [ -f "$UA_ROOT/.softvol" ] || exit 1; set_level "$last"; exit 0 ;;
     *" sset "*) [ -n "$ctl" ] || exit 1; set_level "$last"; exit 0 ;;
 esac

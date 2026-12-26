@@ -791,6 +791,64 @@ test_watch_started_and_stopped() {
     check "off" live_is_stock
 }
 
+# The remote's volume on LG's USB output: a device with CONTROLS (one per
+# line) is the output, USB sound goes on, and LG sends these volume messages
+lgvol_msg() { printf '{"returnValue":true,"volumeStatus":{"soundOutput":"%s","volume":%s,"muteStatus":%s}}\n' "$1" "$2" "$3"; }
+lgvol_on() {
+    usb_dac
+    printf '%s\n' "$1" > "$UA_ROOT/.mixer-ctl"
+    cat > "$UA_ROOT/.tv-volume-events"
+    echo usb_speaker > "$UA_ROOT/.sound"
+    unset UA_NOWATCH
+    export FAKE_SUB_HOLD=1 FAKE_COPY_SECS=30
+    run on
+}
+# Wait up to 5 seconds for a line in the audio log
+audio_wait() { _w=0; while ! audio_log | grep -q -- "$1" && [ $_w -lt 50 ]; do sleep 0.1; _w=$((_w + 1)); done; audio_log | grep -q -- "$1"; }
+gone() { ! kill -0 "$1" 2>/dev/null || grep -q '^[0-9]* ([^)]*) Z' "/proc/$1/stat"; }
+test_lgvol_sets_a_control_lg_does_not_know() {
+    { lgvol_msg usb_speaker 35 false; lgvol_msg usb_speaker 35 true; lgvol_msg usb_speaker 40 false
+      lgvol_msg tv_speaker 90 false; lgvol_msg usb_speaker 0 false; } > "$T/events"
+    lgvol_on 'UMC204HD 192k Output' < "$T/events"
+    check "0 is muted, after the rest" audio_wait 'sset UMC204HD 192k Output -- mute'
+    _w=0; while [ "$(audio_log | grep -c sset)" -lt 4 ] && [ $_w -lt 50 ]; do sleep 0.1; _w=$((_w + 1)); done
+    check "volume, mute, volume, and 0, in dB" is "$(audio_log | sed -n 's/.*sset UMC204HD 192k Output -- //p' | tr '\n' ,)" \
+        "unmute -26.0dB,mute,unmute -24.0dB,mute,"
+    check "logged once" is "$(grep -c 'volume-control UMC204HD 192k Output' "$(DATA)/log")" 1
+    check "LG's volume isn't changed" not_called setVolume
+    _vp=$(cat "$UA_ROOT/tmp/usb-audio/vol.lpid" 2>/dev/null)
+    check "following" kill -0 "${_vp:-999999}"
+    run off
+    sleep 0.3
+    check "stopped by off" gone "${_vp:-999999}"
+    check "off" live_is_stock
+}
+# Controls LG sets by itself, or that aren't the device's volume: not touched
+lgvol_untouched() {
+    lgvol_msg usb_speaker 35 false > "$T/events"
+    lgvol_on "$1" < "$T/events"
+    check "looked ($1)" audio_wait 'scontrols'
+    sleep 1
+    check "nothing set ($1)" eval "! audio_log | grep -q ' sset '"
+}
+test_lgvol_leaves_lgs_controls() {
+    lgvol_untouched 'Dongle Output
+PCM'
+}
+test_lgvol_leaves_headphone() { lgvol_untouched Headphone; }
+test_lgvol_leaves_microphones() {
+    lgvol_untouched 'Mic
+Capture Gain'
+}
+test_lgvol_past_the_microphone() {
+    lgvol_msg usb_speaker 50 false > "$T/events"
+    lgvol_on 'Mic
+Capture Gain
+Dongle Output' < "$T/events"
+    check "the output, not the microphone" audio_wait 'sset Dongle Output -- unmute -20.0dB'
+    check "only that one" is "$(audio_log | grep -c ' sset ')" 1
+}
+
 # ---------------------------------------------------------------- webOS 26
 # audiod reads the switch from systemprofile; LG's own value is off
 setup26() {
@@ -1610,6 +1668,7 @@ for c in fresh check_audiod check_output check_kernel check_configd check_node c
     use use_off never_switches_by_itself device_status tone backups_kept only_own_files report helper \
     update_newer update_same update_lang update_bad_signature update_wrong_url update_install update_install_fails update_check_edited changes \
     unplug_restores unplug_lg_right by_hand_kept user_change_remembered event_when_off watch_loop watch_started_and_stopped \
+    lgvol_sets_a_control_lg_does_not_know lgvol_leaves_lgs_controls lgvol_leaves_headphone lgvol_leaves_microphones lgvol_past_the_microphone \
     p26_on p26_off p26_restart_apply p26_restart_without_hook p26_uninstall p26_flex p26_not_taken p26_mount_fails p26_no_profile p26_check \
     copy_old_tv_on copy_old_tv_no_feed copy_chosen_on_lg_tv on_picks_copy_without_16bit formats_su1_dsd on_lg_chosen_without_16bit plug_16bit_stays_lg copy_switch_from_lg copy_switch_to_lg copy_off copy_restart_apply copy_uninstall \
     copy_engine_alsaloop copy_engine_falls_back copy_waits_without_device copy_find_feed copy_find_feed_skips_slow copy_feed_stall_switches copy_feed_fast_switches copy_find_feed_silent copy_volume copy_volume_curve copy_volume_software copy_channels copy_follow_tv copy_follow_old_tv copy_follow_capped copy_uacopy_engine copy_uacopy_settings copy_uacopy_custom_eq copy_uacopy_stall copy_uacopy_cant_open copy_uacopy_soft_volume copy_measure usbonly_quiets_and_restores usbonly_keeps_a_new_volume usbonly_headphone_on_webos26 usbonly_headphone_reverted usbonly_headphone_user_picks_output usbonly_off_and_uninstall usbonly_follow_keeps_level copy_heals copy_heal_stops_at_max copy_settings copy_conf_not_run copy_never_killall; do

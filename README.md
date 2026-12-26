@@ -145,7 +145,7 @@ From then on it's LG's feature, working the way LG made it:
 | **Devices** | USB headsets, USB speakers, USB sound cards and USB DACs that work on a computer without a driver (USB Audio Class).  Most do |
 | **Sound** | Every app and input.  The TV decodes Dolby Digital, Dolby Digital Plus, AAC, MP3, Opus, FLAC and the rest, then sends plain PCM over USB |
 | **Format** | 48 kHz stereo on the tested headset.  A stereo device gets the TV's mix folded to stereo |
-| **Volume** | The remote's volume, and a headset's own volume and mute buttons (the TV sees them as a remote too) |
+| **Volume** | The remote's volume, and a headset's own volume and mute buttons (the TV sees them as a remote too).  LG only knows volume controls named PCM, Speaker or Headphone, so USB Audio sets the others itself |
 | **Lip sync** | LG's own, as on its other outputs |
 | **Not on this output** | Sound Mode and the equalizer (LG shows "Not Supported", the same as on the OLED Flex), Dolby passthrough, and the headset's microphone |
 

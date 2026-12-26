@@ -77,6 +77,7 @@ The parts in this repository:
 | Change what happens at every start | `cmd_apply` (one try, never a loop; the result goes to `last`) |
 | Change turning on or off | `cmd_on`, `cmd_off` and `undo`.  Keep the shared switch rules |
 | Change the unplug watcher | `watch_start`, `watch_stop`, `cmd_watch` and `sound_event` |
+| Change the remote's volume on LG's USB output | `lgvol_watch`, `lgvol_event` and `lgvol_ctl` (which control, if any) |
 | Change `status` | `gather`, `status_json` (the app) and `status_text` (people).  Keep both in step |
 | Add something to the app | A row in `webos-app/src/index.html` (`data-action`), an entry in `actions` in `app.js`, its text in `i18n.js`, and styles in `style.css` |
 | Change the app's text | `T()` in `app.js` (or `index.html`), and the same English key in every language of `i18n.js` |
