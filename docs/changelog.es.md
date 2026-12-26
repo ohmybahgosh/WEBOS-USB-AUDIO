@@ -2,6 +2,12 @@
 
 Cada cambio que importa a quien usa USB Audio, del más nuevo al más viejo.  En inglés: [CHANGELOG.md](../CHANGELOG.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **El volumen del mando en más dispositivos USB.**  La salida USB de LG solo ajusta el volumen de un dispositivo si su control de volumen se llama PCM, Speaker o Headphone.  En uno que lo llama de otra forma, como un Behringer UMC204HD, la barra de volumen de LG se movía y el sonido no cambiaba, ni siquiera al silenciar.  Ahora USB Audio ajusta ese control, con la misma curva que Altavoces + USB: 100% es 0 dB y cada 10% son 4 dB.  Los dispositivos que LG ya ajusta no se tocan.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added

@@ -2,6 +2,12 @@
 
 Every change that matters to someone using USB Audio, newest first.  The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).  The same changes in other languages: [Русский](docs/changelog.ru.md), [Español](docs/changelog.es.md).
 
+## [Unreleased]
+
+### Fixed
+
+- **The remote's volume on more USB devices.**  LG's USB output sets a device's volume only when its volume control is named PCM, Speaker or Headphone.  On a device that names it otherwise, like a Behringer UMC204HD, LG's volume bar moved and the sound didn't, not even with mute.  USB Audio now sets that control itself, on the same curve as Speakers + USB: 100% is 0 dB and each 10% is 4 dB.  Devices LG sets by itself are left alone.
+
 ## [1.3.0] - 2026-12-15
 
 ### Added
